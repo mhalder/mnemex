@@ -10,6 +10,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use crate::config::Config;
 use crate::diagnostic::{Code, Diagnostic, Severity};
 use crate::error::{Error, Result};
 use crate::frontmatter::{self, Field, Position, Value};
@@ -26,6 +27,8 @@ use crate::vault::{self, GovernedFile};
 pub struct Env<'a> {
     /// The home directory, for `~/` and `$HOME/` in a project's `path`.
     pub home: Option<&'a Path>,
+    /// The machine-local config, whose `absent` projects skip `MX403`.
+    pub config: Option<&'a Config>,
 }
 
 struct Collector<'a> {
@@ -339,6 +342,10 @@ fn layout_rules(c: &mut Collector<'_>, index: &Index, env: Env<'_>, note: &Note)
     let at = Some(field.anchor());
 
     if !dir.is_dir() {
+        // A project this machine does not check out is absent by design.
+        if env.config.is_some_and(|config| config.is_absent(&note.id)) {
+            return;
+        }
         c.warning(
             Code::Mx403,
             at,
@@ -468,7 +475,103 @@ pub fn root(root: &Path, env: Env<'_>) -> Result<Vec<Diagnostic>> {
         out.extend(ds);
     }
     out.extend(crate::obsidian::check(root));
+    if let Some(config) = env.config {
+        out.extend(absent_rules(&index, env, config));
+    }
     Ok(out)
+}
+
+/// `MX408`, `MX409`, `MX410`: the `absent` entries of `config` that keep no
+/// promise, each anchored at the entry, in file order.
+///
+/// A whole-vault check reports them, and nothing else does: they are about the
+/// machine, not about the note a write touched.
+fn absent_rules(index: &Index, env: Env<'_>, config: &Config) -> Vec<Diagnostic> {
+    let mut c = Collector::new(&config.path);
+    for entry in &config.absent {
+        let at = Some(entry.at);
+        let id = entry.id.as_str();
+        if !id::is_valid(id) {
+            c.warning(
+                Code::Mx410,
+                at,
+                format!(
+                    "`{id}` in `absent` is not a note id (twelve digits, a hyphen, then a lowercase slug); list the project's id"
+                ),
+            );
+            continue;
+        }
+        match index.kind_of(id) {
+            None => c.warning(
+                Code::Mx409,
+                at,
+                format!(
+                    "`{id}` names no note in the vault at {}; remove it from `absent`, or correct the id",
+                    index.root.display()
+                ),
+            ),
+            Some(kind) if kind != Kind::Project => c.warning(
+                Code::Mx409,
+                at,
+                format!(
+                    "`{id}` is {} {}, not a project; only a project's `path` can be absent, so remove it from `absent`",
+                    kind.article(),
+                    kind.name()
+                ),
+            ),
+            Some(_) => {
+                // A project whose frontmatter does not parse has no `path` to
+                // judge the entry by; its own `MX001` is the finding.
+                if let Some(note) = index.get(id) {
+                    stale_entry(&mut c, index, env, note, at);
+                }
+            }
+        }
+    }
+    // File order, not span order: the entries are already in it.
+    c.out
+}
+
+/// `MX408`: a listed project with nothing to skip, because its directory is
+/// here or it has no `path`.
+fn stale_entry(
+    c: &mut Collector<'_>,
+    index: &Index,
+    env: Env<'_>,
+    note: &Note,
+    at: Option<Position>,
+) {
+    let text = note
+        .doc
+        .get("path")
+        .and_then(|f| f.value.as_scalar())
+        .filter(|t| !t.trim().is_empty());
+    let Some(text) = text else {
+        c.warning(
+            Code::Mx408,
+            at,
+            format!(
+                "`{}` is listed in `absent`, but it has no `path`, so the entry skips nothing; remove it from `absent`",
+                note.id
+            ),
+        );
+        return;
+    };
+    // A `~/` path with no home to expand it skips nothing either way.
+    let Some(dir) = path::resolve(&index.root, env.home, text) else {
+        return;
+    };
+    if dir.is_dir() {
+        c.warning(
+            Code::Mx408,
+            at,
+            format!(
+                "`{}` is listed in `absent`, but its `path` `{}` is a directory here; remove it from `absent` so drift of its checkout is reported again",
+                note.id,
+                dir.display()
+            ),
+        );
+    }
 }
 
 /// Check one note of the vault at `root`, cross-file rules included — so the

@@ -13,6 +13,7 @@ fn ctx(v: &Vault) -> Ctx<'_> {
     Ctx {
         root: v.root(),
         home: None,
+        config: None,
         stamp: "202609081102",
     }
 }

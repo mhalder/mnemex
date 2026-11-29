@@ -117,6 +117,35 @@ beside an upstream `origin`, a vault whose remotes name the layers it serves —
 while the derivation names `origin` alone: which of several remotes a project
 *is*, only the writer knows.
 
+A `path` that is not a directory here is a warning too, since the checkout has
+moved or gone. A machine that does not check out some projects at all lists
+them in its own config, which stays out of the vault because the vault is
+shared by machines that check out different projects:
+
+```toml
+# Projects this machine does not check out.
+absent = [
+  "202501010000-example-project",
+]
+```
+
+The file is `$XDG_CONFIG_HOME/mnemex/config.toml`, or
+`~/.config/mnemex/config.toml` when `XDG_CONFIG_HOME` is unset or empty;
+`MNEMEX_CONFIG` names another file, for tests and containers. A missing file at
+the default location lists nothing. A missing file `MNEMEX_CONFIG` names, an
+unreadable file, invalid TOML, an `absent` that is not a list of strings, or
+any other key fails `check` and the writing verbs with exit `2`, naming the
+file and line; the hook still exits `0`, checks without the list, and says why
+under `MNEMEX_HOOK_DEBUG`.
+
+A listed project's missing `path` is no warning; everything else about it is
+still checked. A whole-vault `check` keeps the list honest, with each warning
+at its entry in the config: `MX408` for a listed project whose `path` is a
+directory here, or that has no `path`, so the entry skips nothing; `MX409` for
+an entry that names no project of the vault; `MX410` for an entry that is not a
+note id. `check --path`, the hook, and the writing verbs honour the list but do
+not report on it.
+
 ## Which project owns a directory
 
 `mnemex project --for <dir>` answers by two tests. First the **repo match**:

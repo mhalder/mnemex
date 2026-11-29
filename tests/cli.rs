@@ -11,6 +11,7 @@ use support::Vault;
 fn mnemex(v: &Vault) -> Command {
     let mut c = Command::cargo_bin("mnemex").expect("binary");
     c.current_dir(v.root()).env("MNEMEX_VAULT", v.root());
+    v.isolate(&mut c);
     c
 }
 

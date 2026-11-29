@@ -14,6 +14,7 @@ fn ctx<'a>(v: &'a Vault, home: Option<&'a Path>) -> Ctx<'a> {
     Ctx {
         root: v.root(),
         home,
+        config: None,
         stamp: STAMP,
     }
 }

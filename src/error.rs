@@ -3,7 +3,9 @@
 //! refusal names the alternative wherever there is one; a failure such as an
 //! I/O error names what failed and why.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+use crate::frontmatter::Position;
 
 /// Anything the library refuses or cannot do.
 #[derive(Debug, thiserror::Error)]
@@ -200,6 +202,22 @@ pub enum Error {
     /// owns.
     #[error("{0}")]
     NoProjectOwns(String),
+    /// `MNEMEX_CONFIG` names a file that is not there.
+    #[error(
+        "`MNEMEX_CONFIG` names `{}`, which does not exist; create it, or unset `MNEMEX_CONFIG` to use the default location",
+        .0.display()
+    )]
+    NoConfigAt(PathBuf),
+    /// A config file this tool cannot use.
+    #[error("{}", bad_config(.path, *.at, .message))]
+    BadConfig {
+        /// The file.
+        path: PathBuf,
+        /// Where in it, when the parser says.
+        at: Option<Position>,
+        /// What is wrong.
+        message: String,
+    },
     /// The filesystem said no.
     #[error("{path}: {source}")]
     Io {
@@ -235,6 +253,14 @@ fn orphaned(id: &str, spokes: &[String]) -> String {
         "`{id}` is named in `project` by {}; `mnemex set <spoke> project <other>` moves each, or delete it first",
         listed(spokes)
     )
+}
+
+/// `<file>:<line>:<col>: <message>`, the way a diagnostic names a place.
+fn bad_config(path: &Path, at: Option<Position>, message: &str) -> String {
+    match at {
+        Some(at) => format!("{}:{}:{}: {message}", path.display(), at.line, at.column),
+        None => format!("{}: {message}", path.display()),
+    }
 }
 
 impl Error {

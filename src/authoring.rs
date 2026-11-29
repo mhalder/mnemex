@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use crate::check::{self, Env};
+use crate::config::Config;
 use crate::diagnostic::Diagnostic;
 use crate::error::{Error, Result};
 use crate::frontmatter::{self, Document, Value};
@@ -45,13 +46,18 @@ pub struct Ctx<'a> {
     pub root: &'a Path,
     /// The home directory, for `~/` and `$HOME/` in a project's `path`.
     pub home: Option<&'a Path>,
+    /// The machine-local config, whose `absent` projects skip `MX403`.
+    pub config: Option<&'a Config>,
     /// The `YYYYMMDDHHMM` local-time stamp a new id starts with.
     pub stamp: &'a str,
 }
 
 impl Ctx<'_> {
     fn env(&self) -> Env<'_> {
-        Env { home: self.home }
+        Env {
+            home: self.home,
+            config: self.config,
+        }
     }
 
     fn index(&self) -> Result<Index> {

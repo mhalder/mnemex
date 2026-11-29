@@ -90,6 +90,29 @@ impl Vault {
         std::fs::write(git.join("config"), config).expect("config");
         dir
     }
+
+    /// The `XDG_CONFIG_HOME` a spawned binary is given, so a test never reads
+    /// the machine's own `config.toml`.
+    #[must_use]
+    pub fn config_home(&self) -> PathBuf {
+        self.root.join(".config-home")
+    }
+
+    /// Write the config a spawned binary finds at its default location.
+    pub fn config(&self, contents: &str) -> PathBuf {
+        let dir = self.config_home().join("mnemex");
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let path = dir.join("config.toml");
+        std::fs::write(&path, contents).expect("write");
+        path
+    }
+
+    /// Point a spawned binary's config at [`Vault::config_home`], whatever
+    /// the test process's environment says.
+    pub fn isolate<'c>(&self, c: &'c mut std::process::Command) -> &'c mut std::process::Command {
+        c.env_remove("MNEMEX_CONFIG")
+            .env("XDG_CONFIG_HOME", self.config_home())
+    }
 }
 
 impl Default for Vault {
