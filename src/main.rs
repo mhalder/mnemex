@@ -20,7 +20,7 @@ use mnemex::followups;
 use mnemex::kind::Kind;
 use mnemex::query::{self, ProjectAnswer};
 use mnemex::report::{self, Summary};
-use mnemex::{hook, schema, vault};
+use mnemex::{config, hook, schema, vault};
 
 /// The embedded Pi extension hook.
 const PI_HOOK: &str = include_str!("../extensions/pi.ts");
@@ -217,11 +217,13 @@ fn authoring_command(command: &Command) -> Result<u8, Error> {
         return Err(Error::NoVault);
     };
     let root = vault::root()?;
+    let config = config::load()?;
     let stamp = clock();
     let home = home();
     let ctx = Ctx {
         root: &root,
         home: home.as_deref(),
+        config: Some(&config),
         stamp: &stamp,
     };
 
@@ -302,12 +304,22 @@ fn hook_command() -> u8 {
     let mut payload = String::new();
     let home = home();
     if std::io::stdin().read_to_string(&mut payload).is_ok() {
+        // A broken config must not fail the write: the hook checks without the
+        // list, so a listed project's `MX403` shows, and says why in a note.
+        let (config, config_note) = match config::load() {
+            Ok(config) => (config, None),
+            Err(e) => (
+                config::Config::default(),
+                Some(format!("config not used: {e}")),
+            ),
+        };
         let env = Env {
             home: home.as_deref(),
+            config: Some(&config),
         };
         if std::env::var_os("MNEMEX_HOOK_DEBUG").is_some() {
             let (out, debug) = hook::respond_with_debug(&payload, env);
-            for note in debug {
+            for note in config_note.into_iter().chain(debug) {
                 eprintln!("mnemex hook: {note}");
             }
             if let Some(out) = out {
@@ -419,10 +431,12 @@ fn parse_kind(name: &str) -> Result<Kind, Error> {
 
 fn check_command(path: Option<&Path>, json: bool) -> Result<u8, Error> {
     let home = home();
+    let root = existing_vault()?;
+    let config = config::load()?;
     let env = Env {
         home: home.as_deref(),
+        config: Some(&config),
     };
-    let root = existing_vault()?;
     let (diagnostics, notes) = if let Some(note) = path {
         (check::path(note, &root, env)?, 1)
     } else {

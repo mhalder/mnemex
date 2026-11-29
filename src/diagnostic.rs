@@ -48,11 +48,18 @@ pub enum Code {
     Mx406,
     /// `.obsidian/types.json` does not match the property types the schema derives
     Mx407,
+    /// a project listed as absent in `config.toml` is not absent: its `path`
+    /// is a directory here, or it has no `path` to skip
+    Mx408,
+    /// an `absent` entry in `config.toml` names no project of the vault
+    Mx409,
+    /// an `absent` entry in `config.toml` is not a valid note id
+    Mx410,
 }
 
 impl Code {
     /// Every code, in numeric order.
-    pub const ALL: [Code; 18] = [
+    pub const ALL: [Code; 21] = [
         Code::Mx001,
         Code::Mx002,
         Code::Mx003,
@@ -71,6 +78,9 @@ impl Code {
         Code::Mx405,
         Code::Mx406,
         Code::Mx407,
+        Code::Mx408,
+        Code::Mx409,
+        Code::Mx410,
     ];
 
     /// The code as it prints.
@@ -95,6 +105,9 @@ impl Code {
             Code::Mx405 => "MX405",
             Code::Mx406 => "MX406",
             Code::Mx407 => "MX407",
+            Code::Mx408 => "MX408",
+            Code::Mx409 => "MX409",
+            Code::Mx410 => "MX410",
         }
     }
 }

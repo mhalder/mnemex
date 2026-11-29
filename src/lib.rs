@@ -11,6 +11,7 @@ pub mod brief;
 pub mod check;
 pub mod cli;
 pub mod complete;
+pub mod config;
 pub mod diagnostic;
 pub mod error;
 pub mod followups;

@@ -6,6 +6,10 @@
 //! also asserts that every rule directory has both polarities, and that every
 //! rule has a directory.
 //!
+//! **A fixture that needs the machine-local config holds it as `config.toml`
+//! at its root**, which the harness passes to the check as the config the
+//! binary would have read.
+//!
 //! **A fixture that needs a checkout commits `dot-git` instead of `.git`**, and
 //! the harness copies the vault to a temp directory and renames it before
 //! checking. Git refuses to track any path whose component is `.git`, and a
@@ -17,6 +21,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use mnemex::check::{self, Env};
+use mnemex::config;
 use mnemex::diagnostic::Code;
 use tempfile::TempDir;
 
@@ -83,7 +88,16 @@ fn fixtures() -> PathBuf {
 fn codes_raised(vault: &Path) -> BTreeSet<Code> {
     let prepared = prepare(vault);
     let vault = prepared.path();
-    check::root(vault, Env::default())
+    let config_path = vault.join("config.toml");
+    let config = config_path.is_file().then(|| {
+        let src = std::fs::read_to_string(&config_path).expect("read config");
+        config::parse(&config_path, &src).expect("parse config")
+    });
+    let env = Env {
+        home: None,
+        config: config.as_ref(),
+    };
+    check::root(vault, env)
         .unwrap_or_else(|e| panic!("check {}: {e}", vault.display()))
         .into_iter()
         .map(|d| d.code)

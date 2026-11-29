@@ -13,6 +13,7 @@ fn ctx<'a>(v: &'a Vault, stamp: &'a str) -> Ctx<'a> {
     Ctx {
         root: v.root(),
         home: None,
+        config: None,
         stamp,
     }
 }
