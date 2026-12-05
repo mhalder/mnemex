@@ -1,7 +1,11 @@
 {
+  "name": "mnemex",
   "private": true,
   "description": "Type-checks and tests the Pi extension in extensions/pi.ts and the Claude Code hook in hooks/claude.ts. The crate needs none of this.",
   "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
   "devDependencies": {
     "@earendil-works/pi-coding-agent": "1.8.0",
     "@types/node": "24.19.4",
