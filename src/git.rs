@@ -157,13 +157,19 @@ fn config_of(git_dir: &Path) -> PathBuf {
     }
 }
 
-/// The remote a section header names, however it is spaced: the subsection of
-/// `[remote "name"]`. Any other section — `[core]`, `[branch "main"]` — names
-/// no remote.
+/// The remote a section header names, however it is spaced and however its
+/// section name is cased — git config section names are case-insensitive: the
+/// subsection of `[remote "name"]`. Any other section — `[core]`,
+/// `[branch "main"]` — names no remote.
 fn remote_name(section: &str) -> Option<&str> {
-    section
-        .trim()
-        .strip_prefix("remote")?
+    let section = section.trim();
+    if !section
+        .get(..6)
+        .is_some_and(|head| head.eq_ignore_ascii_case("remote"))
+    {
+        return None;
+    }
+    section[6..]
         .trim_start()
         .strip_prefix('"')?
         .strip_suffix('"')

@@ -249,3 +249,30 @@ fn remotes_are_read_from_the_config_and_canonicalised() {
         Some("github.com/upstream/name")
     );
 }
+
+/// Git config section names are case-insensitive, so a remote section spelled
+/// in any case is the same remote — the `url` key is already matched without
+/// regard to case, and the section name must be too.
+#[test]
+fn a_remote_section_in_any_case_is_read() {
+    let v = Vault::bare();
+    let work = v.dir("work");
+    let git_dir = v.dir("work/.git");
+
+    for header in [
+        "[Remote \"origin\"]",
+        "[REMOTE \"origin\"]",
+        "[rEmOtE \"origin\"]",
+    ] {
+        std::fs::write(
+            git_dir.join("config"),
+            format!("{header}\n\tURL = git@github.com:owner/name.git\n"),
+        )
+        .expect("config");
+        assert_eq!(
+            git::origin(&work).as_deref(),
+            Some("github.com/owner/name"),
+            "{header} should name origin"
+        );
+    }
+}
