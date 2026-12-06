@@ -30,7 +30,7 @@ Admit a note only when one of three rules says so:
   into a note.
 - **the README says it** — a project body holds purpose and boundaries only.
 - **the ADR decides it** — if violating it later would be a bug, it is an ADR;
-  otherwise it is text in a plan step.
+  otherwise it is text in a plan.
 
 A replaced ADR is set `deprecated`; the replacing ADR links it in its Context.
 
@@ -41,9 +41,14 @@ with a short imperative summary and holds that work alone: no history, no
 scope fence (Goal or the body owns it), no pending step toward the goal. Mint
 it as its own plan only when its work starts, then delete the bullet — the
 new plan links where it came from — and delete one that is dropped. Close a
-plan once its goal is met, follow-ups and all; a plan that cannot close is
-too big, so split it. `mnemex follow-ups` lists a project's closed-plan
-bullets.
+plan once its goal is met, follow-ups and all: a done plan leaves the brief and
+is read only on demand. A plan that cannot close is too big, so split it.
+`mnemex follow-ups` lists a project's closed-plan bullets.
+
+A plan may record its decisions under a `## Decisions` heading, each with
+its reason, but only choices that end with the task. One that must outlive
+the task leaves the plan before it closes: to the repo when the repo keeps
+such decisions (its docs, its own ADRs), otherwise to an ADR.
 
 ## Conventions
 
