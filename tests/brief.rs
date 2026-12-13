@@ -972,3 +972,40 @@ fn the_bytes_a_subagent_brief_frees_go_to_context_bodies() {
     assert_eq!(b.budget.used, all);
     assert_eq!(b.budget.limit, all);
 }
+
+#[test]
+fn a_project_with_no_memories_or_contexts_dates_no_note() {
+    // Only memories and contexts are ranked by date, so without either the
+    // vault walk and its `git log` are skipped and no spoke is dated.
+    let v = Vault::new();
+    let p = owned_project(&v, "");
+    write_spoke(
+        &v,
+        "plans",
+        "202609070816-x",
+        &p,
+        "status: open\n",
+        "X",
+        "- [ ] a\n",
+    );
+    write_spoke(
+        &v,
+        "adrs",
+        "202609061400-a",
+        &p,
+        "status: accepted\n",
+        "A",
+        "",
+    );
+    let b = brief_for(&v, brief::DEFAULT_BUDGET);
+    assert_eq!(
+        b.changed.keys().collect::<Vec<_>>(),
+        ["202609061400-a", "202609070816-x"]
+    );
+    assert!(b.changed.values().all(String::is_empty), "{:?}", b.changed);
+
+    // One memory is enough to date every spoke.
+    write_spoke(&v, "memories", "202609081100-m", &p, "", "M", "");
+    let b = brief_for(&v, brief::DEFAULT_BUDGET);
+    assert!(b.changed.values().all(|d| d.len() == 10), "{:?}", b.changed);
+}
