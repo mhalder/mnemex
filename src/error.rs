@@ -215,6 +215,28 @@ pub enum Error {
         /// What is wrong.
         message: String,
     },
+    /// A vault manifest that declares no usable schema.
+    #[error(
+        "{}; a vault manifest declares `schema = <n>`, a whole number of 1 or more",
+        bad_config(.path, *.at, .message)
+    )]
+    BadManifest {
+        /// The manifest.
+        path: PathBuf,
+        /// Where in it, when the parser says.
+        at: Option<Position>,
+        /// What is wrong.
+        message: String,
+    },
+    /// A vault whose schema is newer than this binary knows. Every verb that
+    /// reads or writes the vault refuses it rather than misjudge or damage it.
+    #[error("vault uses schema v{found}; this mnemex supports up to v{supported} — upgrade mnemex")]
+    UnsupportedSchema {
+        /// The schema the vault declares.
+        found: u32,
+        /// The newest schema this binary supports.
+        supported: u32,
+    },
     /// The filesystem said no.
     #[error("{path}: {source}")]
     Io {
