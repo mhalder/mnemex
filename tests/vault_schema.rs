@@ -250,3 +250,16 @@ fn the_hook_refuses_a_newer_vault_even_when_stdin_is_not_utf8() {
     assert_eq!(out.status.code(), Some(0), "{out:?}");
     assert_eq!(out.stdout, b"");
 }
+
+#[test]
+fn a_manifest_whose_path_cannot_be_examined_is_an_io_failure() {
+    // A root that is a file makes the manifest's path name nothing that can
+    // exist, which is not the same as a manifest that is absent.
+    let v = Vault::new();
+    let file = v.root().join("not-a-dir");
+    std::fs::write(&file, "").expect("write");
+    assert!(matches!(
+        mnemex::vault::schema(&file),
+        Err(mnemex::error::Error::Io { .. })
+    ));
+}
