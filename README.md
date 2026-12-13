@@ -165,7 +165,8 @@ close. Context bodies are cut to an output budget (default 16384 bytes): the
 sections above, the list of contexts and `Next` are always printed, and a body
 is included, newest first, only while the whole output stays within the
 budget. `--json` carries the same printed text in `text`, beside the lists it
-was rendered from.
+was rendered from, the project's `slug` (its id without the stamp), and `via`,
+`path` or `repo`, the test that found the project.
 
 `--mode subagent` briefs an agent whose plan belongs to the session that
 delegated to it: it leaves out the open plans, the follow-up count and `Next`

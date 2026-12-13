@@ -67,6 +67,8 @@ pub struct Spoke {
 pub struct Brief {
     /// The owning project.
     pub project: NoteObject,
+    /// How the project was found to own the directory: `"path"` or `"repo"`.
+    pub via: &'static str,
     /// The project's body below its heading.
     pub project_body: String,
     /// Last-change date of every spoke, by id.
@@ -132,8 +134,8 @@ pub fn run(
     budget: usize,
     mode: Mode,
 ) -> Result<Brief> {
-    let project = project_at(root, dir, home)?;
-    build(root, project, budget, mode)
+    let (project, via) = owner(root, dir, home)?;
+    build(root, project, via, budget, mode)
 }
 
 /// The project that owns `dir`, refusing as every project-scoped verb does.
@@ -141,6 +143,11 @@ pub fn run(
 /// # Errors
 /// Reports a vault that cannot be read, or a directory no project owns.
 pub fn project_at(root: &Path, dir: &Path, home: Option<&Path>) -> Result<NoteObject> {
+    owner(root, dir, home).map(|(project, _)| project)
+}
+
+/// [`project_at`], with how the project was found: `"path"` or `"repo"`.
+fn owner(root: &Path, dir: &Path, home: Option<&Path>) -> Result<(NoteObject, &'static str)> {
     let answer = crate::query::project(root, dir, home)?;
     let Some(project) = answer.note else {
         let message = answer
@@ -159,11 +166,17 @@ pub fn project_at(root: &Path, dir: &Path, home: Option<&Path>) -> Result<NoteOb
             .unwrap_or_else(|| format!("no project owns `{}`", dir.display()));
         return Err(Error::NoProjectOwns(message));
     };
-    Ok(project)
+    Ok((project, answer.via.unwrap_or_default()))
 }
 
 /// Build the brief from an already-resolved project.
-fn build(root: &Path, project: NoteObject, budget: usize, mode: Mode) -> Result<Brief> {
+fn build(
+    root: &Path,
+    project: NoteObject,
+    via: &'static str,
+    budget: usize,
+    mode: Mode,
+) -> Result<Brief> {
     let mut spokes = read_spokes(root, &project.id)?;
 
     let project_body = read_body(&project.path);
@@ -248,6 +261,7 @@ fn build(root: &Path, project: NoteObject, budget: usize, mode: Mode) -> Result<
 
     Ok(Brief {
         project,
+        via,
         project_body,
         changed,
         plans,
@@ -648,6 +662,10 @@ struct ContextJson<'a> {
 struct BriefJson<'a> {
     version: u32,
     project: crate::report::NoteJson<'a>,
+    /// The project's id without its stamp.
+    slug: &'a str,
+    /// How the project was found: `"path"` or `"repo"`.
+    via: &'a str,
     changed: BTreeMap<String, String>,
     plans: Vec<PlanJson<'a>>,
     memories: Vec<crate::report::NoteJson<'a>>,
@@ -667,6 +685,8 @@ pub fn json(brief: &Brief) -> String {
     crate::report::envelope(&BriefJson {
         version: crate::report::VERSION,
         project: (&brief.project).into(),
+        slug: crate::id::slug(&brief.project.id).unwrap_or(&brief.project.id),
+        via: brief.via,
         changed: brief.changed.clone(),
         plans: brief
             .plans
