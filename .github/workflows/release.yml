@@ -19,6 +19,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # A dispatch names a tag that may be older than the branch it is
+          # dispatched from. Without this the run compiles `main` and publishes
+          # it as the tag's binaries, which the version check does not catch
+          # while `main` still declares the released version.
+          ref: ${{ inputs.tag || github.ref_name }}
       # Stop before anything is built or released when the tag disagrees with
       # Cargo.toml or has no dated CHANGELOG.md section. release-plz creates
       # both together, so this only fires on a hand-made tag.
@@ -59,6 +65,8 @@ jobs:
             deployment_target: '11.0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
       - name: Install Rust
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
@@ -129,6 +137,9 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The CHANGELOG section is read from the tagged tree, not from main.
+          ref: ${{ inputs.tag || github.ref_name }}
       - name: Download artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
