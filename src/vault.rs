@@ -9,6 +9,70 @@ use std::path::{Path, PathBuf};
 use crate::error::{Error, Result};
 use crate::kind::Kind;
 
+/// The newest vault schema this mnemex reads and writes.
+///
+/// A vault declares its schema in [`MANIFEST`]; one without the file is
+/// schema 1.
+pub const SUPPORTED_SCHEMA: u32 = 1;
+
+/// The optional file at a vault's root that declares its schema, as
+/// `schema = <n>`.
+pub const MANIFEST: &str = ".mnemex-vault.toml";
+
+/// The schema the vault at `root` declares: its [`MANIFEST`]'s `schema`, or
+/// 1 when it has none.
+///
+/// # Errors
+/// [`Error::BadManifest`] for a manifest that is not TOML, lacks `schema`, or
+/// holds anything but a positive integer there; [`Error::Io`] for one that
+/// cannot be read.
+pub fn schema(root: &Path) -> Result<u32> {
+    let path = root.join(MANIFEST);
+    let src = match std::fs::read_to_string(&path) {
+        Ok(src) => src,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(1),
+        Err(e) => return Err(Error::io(path, e)),
+    };
+    let bad = |at, message: String| Error::BadManifest {
+        path: path.clone(),
+        at,
+        message,
+    };
+    let manifest: Manifest = toml::from_str(&src).map_err(|e| {
+        bad(
+            e.span().map(|s| crate::config::position(&src, s.start)),
+            e.message().trim_end().to_owned(),
+        )
+    })?;
+    if manifest.schema == 0 {
+        return Err(bad(None, "`schema` is 0".to_owned()));
+    }
+    Ok(manifest.schema)
+}
+
+/// Refuse the vault at `root` unless this binary supports its schema.
+///
+/// # Errors
+/// [`Error::UnsupportedSchema`] for a vault newer than [`SUPPORTED_SCHEMA`],
+/// and whatever [`schema`] reports.
+pub fn ensure_supported(root: &Path) -> Result<()> {
+    let found = schema(root)?;
+    if found > SUPPORTED_SCHEMA {
+        return Err(Error::UnsupportedSchema {
+            found,
+            supported: SUPPORTED_SCHEMA,
+        });
+    }
+    Ok(())
+}
+
+/// The manifest as written. Other keys are left to the schema that defines
+/// them.
+#[derive(serde::Deserialize)]
+struct Manifest {
+    schema: u32,
+}
+
 /// One file directly inside a governed folder.
 #[derive(Clone, Debug)]
 pub struct GovernedFile {

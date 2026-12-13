@@ -196,7 +196,8 @@ prints nothing for a clean note or a path that is no note of the vault,
 `{ "decision": "block", "reason": "..." }` when the note has errors, and
 `{ "hookSpecificOutput": { "hookEventName": "PostToolUse", "additionalContext": "..." } }`
 when it has only warnings. It exits `0` either way, so it never fails the
-write; `MNEMEX_HOOK_DEBUG` makes it say on stderr why it stayed silent.
+write, unless the vault's schema is one this binary does not support (see
+below); `MNEMEX_HOOK_DEBUG` makes it say on stderr why it stayed silent.
 Agents should not invoke it by hand.
 
 The hook judges a written file against the one vault: only a `.md` file
@@ -211,6 +212,22 @@ A shell status line can use `mnemex project --for "$PWD" --json`. A
 whole-vault `check` also derives each field's Obsidian property type from the
 schema and fails when `.obsidian/types.json` disagrees; `check --path` checks
 the one note and not the file.
+
+## The vault's schema version
+
+A vault may declare the schema it is written in, in `.mnemex-vault.toml` at
+its root:
+
+```toml
+schema = 1
+```
+
+A vault without the file is schema 1, so an existing vault needs nothing. A
+newer schema than the binary supports is refused with exit `2` by every verb
+that reads or writes the vault, the hook included, naming both versions:
+`vault uses schema v2; this mnemex supports up to v1 — upgrade mnemex`. A
+file that is not TOML, has no `schema`, or holds anything but a whole number
+of 1 or more there is refused the same way, naming the file.
 
 ## One writer
 

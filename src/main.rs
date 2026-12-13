@@ -114,6 +114,7 @@ fn existing_vault() -> Result<PathBuf, Error> {
     if !root.is_dir() {
         return Err(Error::NoVaultAt { path: root });
     }
+    vault::ensure_supported(&root)?;
     Ok(root)
 }
 
@@ -201,6 +202,7 @@ fn authoring_command(command: &Command) -> Result<u8, Error> {
         return Err(Error::NoVault);
     };
     let root = vault::root()?;
+    vault::ensure_supported(&root)?;
     let config = config::load()?;
     let stamp = clock();
     let home = home();
@@ -283,11 +285,20 @@ fn outcome_of(ctx: Ctx<'_>, command: &Command) -> Result<authoring::Outcome, Err
     }
 }
 
-/// The hook always exits 0: it must never fail the write it reports on.
+/// The hook exits 0 whatever it finds: it must never fail the write it reports
+/// on. The one exception is a vault whose schema this binary does not
+/// support, which exits 2, as every verb does: rules it does not know would
+/// misjudge the write.
 fn hook_command() -> u8 {
     let mut payload = String::new();
     let home = home();
     if std::io::stdin().read_to_string(&mut payload).is_ok() {
+        if let Ok(root) = vault::root()
+            && let Err(e) = vault::ensure_supported(&root)
+        {
+            let _ = writeln!(std::io::stderr(), "error: {e}");
+            return REFUSED;
+        }
         // A broken config must not fail the write: the hook checks without the
         // list, so a listed project's `MX403` shows, and says why in a note.
         let (config, config_note) = match config::load() {

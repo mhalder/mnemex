@@ -147,7 +147,7 @@ struct Raw {
 /// The one-based line and column of byte `offset` in `src`, counting
 /// characters, as a note's positions do. An offset inside a character is
 /// placed after it.
-fn position(src: &str, offset: usize) -> Position {
+pub(crate) fn position(src: &str, offset: usize) -> Position {
     let (mut line, mut column) = (1, 1);
     for (_, ch) in src.char_indices().take_while(|(i, _)| *i < offset) {
         if ch == '\n' {

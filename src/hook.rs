@@ -1,9 +1,10 @@
 //! The write hook for Pi's `mnemex-vault` extension.
 //!
-//! **The hook always exits 0.** It must never fail the write it is reporting
-//! on, so every failure it meets — an unparseable payload, no configured vault,
-//! a path that is not a note of that vault, an unreadable file — is normally
-//! silence. The extension may ask for
+//! **The hook exits 0.** It must never fail the write it is reporting on, so
+//! every failure it meets — an unparseable payload, no configured vault, a path
+//! that is not a note of that vault, an unreadable file — is normally silence.
+//! The binary refuses only a vault whose schema it does not support, before
+//! any of this runs (see [`vault::ensure_supported`]). The extension may ask for
 //! debug notes and decide where to log them.
 //!
 //! The payload is Pi's tool-result event, cut to `{ "toolName": ..., "input":
