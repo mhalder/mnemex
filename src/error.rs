@@ -19,9 +19,6 @@ pub enum Error {
         /// The directory that should be a vault.
         path: PathBuf,
     },
-    /// `--install`/`--check` without a directory, and no environment names one.
-    #[error("no default directory; pass one with `--install <DIR>` or `--check <DIR>`")]
-    NoInstallDirectory,
     /// A path that is not a note of the vault it was checked against.
     #[error(
         "{path} is not a note of the vault at {root}; a note is a `.md` file directly inside one of its governed folders"

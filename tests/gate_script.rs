@@ -1,8 +1,7 @@
 //! The gate script's own guards and steps.
 //!
-//! The script runs against stub `cargo`, `rustup`, `npm`, `npx`, and `node`
-//! commands that only log their arguments, so no gate actually runs from inside
-//! the test suite.
+//! The script runs against stub `cargo` and `rustup` commands that only log
+//! their arguments, so no gate actually runs from inside the test suite.
 #![cfg(unix)]
 
 use std::os::unix::fs::PermissionsExt;
@@ -25,9 +24,9 @@ fn run_stage_with(stage: &str, missing: &[&str]) -> (Output, String) {
     run_args("", Some(stage), missing, &[])
 }
 
-/// [`run`], without the stubs named in `missing` and with `env` set. The stubs
-/// read `NODE_MAJOR` (default 24) for `node -p` and `MSRV_INSTALLED` for
-/// `rustup run`, which fails unless it is set.
+/// [`run`], without the stubs named in `missing` and with `env` set. The
+/// `rustup` stub reads `MSRV_INSTALLED` for `rustup run`, which fails unless it
+/// is set.
 fn run_with(floor: &str, missing: &[&str], env: &[(&str, &str)]) -> (Output, String) {
     run_args(floor, None, missing, env)
 }
@@ -42,15 +41,7 @@ fn run_args(
 ) -> (Output, String) {
     let dir = tempfile::tempdir().expect("tempdir");
     let log = dir.path().join("calls.log");
-    for name in [
-        "cargo",
-        "rustup",
-        "cargo-deny",
-        "cargo-llvm-cov",
-        "npm",
-        "npx",
-        "node",
-    ] {
+    for name in ["cargo", "rustup", "cargo-deny", "cargo-llvm-cov"] {
         if missing.contains(&name) {
             continue;
         }
@@ -62,7 +53,6 @@ fn run_args(
             format!(
                 "#!/bin/sh\n[ -n \"$RUSTDOCFLAGS\" ] && echo \"{name} RUSTDOCFLAGS=$RUSTDOCFLAGS\" >> \"$CALL_LOG\"\necho \"{name} $*\" >> \"$CALL_LOG\"\n{}",
                 match name {
-                    "node" => "[ \"$1\" = -p ] && echo \"${NODE_MAJOR:-24}\"\nexit 0\n",
                     "rustup" => "[ \"$1\" = run ] && [ -z \"$MSRV_INSTALLED\" ] && exit 1\nexit 0\n",
                     _ => "",
                 }
@@ -82,7 +72,6 @@ fn run_args(
         .env("COVERAGE_FLOOR", floor)
         .env("CALL_LOG", &log)
         .env_remove("RUSTDOCFLAGS")
-        .env_remove("NODE_MAJOR")
         .env_remove("MSRV_INSTALLED")
         .envs(env.iter().copied())
         .output()
@@ -95,7 +84,7 @@ fn run_args(
 fn gates(calls: &str) -> Vec<&str> {
     calls
         .lines()
-        .filter(|l| !l.starts_with("node -p") && !l.starts_with("rustup run"))
+        .filter(|l| !l.starts_with("rustup run"))
         .collect()
 }
 
@@ -187,25 +176,8 @@ fn the_docs_build_with_warnings_denied() {
 }
 
 #[test]
-fn the_pi_extension_is_type_checked_and_tested_from_a_clean_install() {
-    let (out, calls) = run("");
-    assert!(out.status.success(), "{out:?}");
-    let lines: Vec<&str> = calls.lines().collect();
-    let at = |prefix: &str| {
-        lines
-            .iter()
-            .position(|l| l.starts_with(prefix))
-            .unwrap_or_else(|| panic!("no `{prefix}`:\n{calls}"))
-    };
-    let install = at("npm ci ");
-    let typecheck = at("npx --no-install tsc -p tsconfig.json");
-    let test = at("node --test tests/pi/");
-    assert!(install < typecheck && typecheck < test, "{calls}");
-}
-
-#[test]
 fn a_missing_tool_is_refused_before_any_gate_runs() {
-    for tool in ["cargo-deny", "cargo-llvm-cov", "node"] {
+    for tool in ["cargo-deny", "cargo-llvm-cov"] {
         let (out, calls) = run_with("", &[tool], &[]);
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert_eq!(out.status.code(), Some(2), "{tool}: {stderr}");
@@ -215,15 +187,6 @@ fn a_missing_tool_is_refused_before_any_gate_runs() {
         );
         assert!(stderr.contains(tool), "{tool}: {stderr}");
     }
-}
-
-#[test]
-fn a_node_too_old_for_the_hooks_is_refused_before_any_gate_runs() {
-    let (out, calls) = run_with("", &[], &[("NODE_MAJOR", "22")]);
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert_eq!(out.status.code(), Some(2), "{stderr}");
-    assert!(gates(&calls).is_empty(), "no gate may run:\n{calls}");
-    assert!(stderr.contains("found 22"), "{stderr}");
 }
 
 #[test]
@@ -285,17 +248,10 @@ fn all_runs_the_stages_in_order() {
     let doc = at("cargo doc ");
     let msrv = at(&format!("cargo +{} check", rust_version()));
     let test = at("cargo test");
-    let node = at("npm ci ");
     let deny = at("cargo deny check");
     let coverage = at("cargo llvm-cov ");
     assert!(
-        fmt < clippy
-            && clippy < doc
-            && doc < msrv
-            && msrv < test
-            && test < node
-            && node < deny
-            && deny < coverage,
+        fmt < clippy && clippy < doc && doc < msrv && msrv < test && test < deny && deny < coverage,
         "{calls}"
     );
 }
@@ -310,10 +266,10 @@ fn no_argument_is_identical_to_all() {
 }
 
 /// A single stage checks only its own prerequisites: `fmt` needs cargo alone,
-/// so the node trio and cargo-deny being absent must not stop it.
+/// so the other stages' tools being absent must not stop it.
 #[test]
 fn fmt_runs_alone_and_ignores_other_stages_prerequisites() {
-    let (out, calls) = run_stage_with("fmt", &["cargo-deny", "node", "npx", "npm"]);
+    let (out, calls) = run_stage_with("fmt", &["cargo-deny", "cargo-llvm-cov", "rustup"]);
     assert!(out.status.success(), "{out:?}");
     assert_eq!(
         calls.lines().collect::<Vec<_>>(),
@@ -348,7 +304,7 @@ fn an_unknown_stage_exits_two_with_usage() {
     assert_eq!(calls, "", "no gate may run:\n{calls}");
     assert!(stderr.contains("bogus"), "{stderr}");
     for stage in [
-        "fmt", "clippy", "doc", "msrv", "test", "node", "deny", "coverage", "all",
+        "fmt", "clippy", "doc", "msrv", "test", "deny", "coverage", "all",
     ] {
         assert!(stderr.contains(stage), "usage names `{stage}`: {stderr}");
     }

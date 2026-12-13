@@ -43,7 +43,6 @@ fn every_verbs_help() {
         "show",
         "brief",
         "follow-ups",
-        "extension",
         "completion",
     ] {
         insta::assert_snapshot!(format!("help-{verb}"), help(&[verb]));

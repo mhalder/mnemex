@@ -14,20 +14,13 @@ use clap::{CommandFactory as _, Parser as _};
 use mnemex::authoring::{self, Ctx, NewArgs};
 use mnemex::brief;
 use mnemex::check::{self, Env};
-use mnemex::cli::{Cli, Command, CompletionShell, ExtensionTarget};
+use mnemex::cli::{Cli, Command, CompletionShell};
 use mnemex::error::Error;
 use mnemex::followups;
 use mnemex::kind::Kind;
 use mnemex::query::{self, ProjectAnswer};
 use mnemex::report::{self, Summary};
 use mnemex::{config, hook, schema, vault};
-
-/// The embedded Pi extension hook.
-const PI_HOOK: &str = include_str!("../extensions/pi.ts");
-/// The embedded Claude Code command hook.
-const CLAUDE_HOOK: &str = include_str!("../hooks/claude.ts");
-/// The filename the Pi extension and the Claude hook are installed as.
-const EXTENSION_FILE: &str = "mnemex.ts";
 
 /// Clean.
 const OK: u8 = 0;
@@ -180,21 +173,6 @@ fn run(command: &Command) -> Result<u8, Error> {
             project.as_deref(),
             *json,
         ),
-        Command::Extension {
-            target,
-            install,
-            check,
-        } => {
-            let mode = match (install, check) {
-                (Some(dir), None) => InstallMode::Install(dir.clone()),
-                (None, Some(dir)) => InstallMode::Check(dir.clone()),
-                (None, None) => InstallMode::Print,
-                (Some(_), Some(_)) => {
-                    unreachable!("`--install` and `--check` are mutually exclusive")
-                }
-            };
-            extension_command(*target, mode)
-        }
         Command::Completion { shell } => {
             print(completion_snippet(*shell));
             print("\n");
@@ -555,146 +533,6 @@ fn follow_ups_command(
     Ok(OK)
 }
 
-/// What `--install` or `--check` was asked to do to a file.
-enum FileOutcome {
-    Created,
-    Updated,
-    UpToDate,
-}
-
-/// What an `--install [DIR]` / `--check [DIR]` pair selected.
-enum InstallMode {
-    /// Neither flag: print the embedded file.
-    Print,
-    /// `--install`, into `dir` or the default directory.
-    Install(Option<PathBuf>),
-    /// `--check`, against `dir` or the default directory.
-    Check(Option<PathBuf>),
-}
-
-/// Print a hook, or install or check the installed one.
-fn extension_command(target: ExtensionTarget, mode: InstallMode) -> Result<u8, Error> {
-    let contents = match target {
-        ExtensionTarget::Pi => PI_HOOK,
-        ExtensionTarget::Claude => CLAUDE_HOOK,
-    };
-    match mode {
-        InstallMode::Install(dir) => {
-            let dir = extension_dir(target, dir.as_deref())?;
-            let path = dir.join(EXTENSION_FILE);
-            install_file(&path, contents.as_bytes())?;
-            if matches!(target, ExtensionTarget::Claude) {
-                print(&claude_snippet(&path));
-            }
-            Ok(OK)
-        }
-        InstallMode::Check(dir) => {
-            let dir = extension_dir(target, dir.as_deref())?;
-            check_file(
-                &dir.join(EXTENSION_FILE),
-                contents.as_bytes(),
-                &format!(
-                    "mnemex extension {} --install {}",
-                    target_word(target),
-                    dir.display()
-                ),
-            )
-        }
-        InstallMode::Print => {
-            print(contents);
-            Ok(OK)
-        }
-    }
-}
-
-/// The directory a hook lives in: an explicit one, or the agent's default.
-fn extension_dir(target: ExtensionTarget, explicit: Option<&Path>) -> Result<PathBuf, Error> {
-    if let Some(dir) = explicit {
-        return Ok(dir.to_path_buf());
-    }
-    match target {
-        ExtensionTarget::Pi => {
-            let agent = std::env::var_os("PI_CODING_AGENT_DIR").filter(|p| !p.is_empty());
-            let agent = match agent {
-                Some(dir) => PathBuf::from(dir),
-                None => home().ok_or(Error::NoInstallDirectory)?.join(".pi/agent"),
-            };
-            Ok(agent.join("extensions"))
-        }
-        ExtensionTarget::Claude => Ok(home()
-            .ok_or(Error::NoInstallDirectory)?
-            .join(".claude/hooks")),
-    }
-}
-
-/// Write `contents` to `path`, creating the parent directory, and report what
-/// happened.
-fn install_file(path: &Path, contents: &[u8]) -> Result<(), Error> {
-    match write_if_changed(path, contents)? {
-        FileOutcome::Created => print(&format!("created {}\n", path.display())),
-        FileOutcome::Updated => print(&format!("updated {}\n", path.display())),
-        FileOutcome::UpToDate => print(&format!("up to date {}\n", path.display())),
-    }
-    Ok(())
-}
-
-/// Write `contents` to `path` only when it is missing or differs.
-fn write_if_changed(path: &Path, contents: &[u8]) -> Result<FileOutcome, Error> {
-    match std::fs::read(path) {
-        Ok(existing) if existing == contents => Ok(FileOutcome::UpToDate),
-        Ok(_) => {
-            std::fs::write(path, contents).map_err(|e| Error::io(path, e))?;
-            Ok(FileOutcome::Updated)
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            if let Some(parent) = path.parent() {
-                std::fs::create_dir_all(parent).map_err(|e| Error::io(parent, e))?;
-            }
-            std::fs::write(path, contents).map_err(|e| Error::io(path, e))?;
-            Ok(FileOutcome::Created)
-        }
-        Err(e) => Err(Error::io(path, e)),
-    }
-}
-
-/// Byte-compare the installed file, exiting 1 when it is missing or stale.
-///
-/// A read failure other than a missing file is an I/O failure, returned as
-/// [`Error::Io`] so `main` reports it as exit 2.
-fn check_file(path: &Path, contents: &[u8], hint: &str) -> Result<u8, Error> {
-    match std::fs::read(path) {
-        Ok(existing) if existing == contents => {
-            print(&format!("up to date {}\n", path.display()));
-            Ok(OK)
-        }
-        Ok(_) => {
-            let _ = writeln!(
-                std::io::stderr(),
-                "error: {} is missing or out of date",
-                path.display()
-            );
-            let _ = writeln!(std::io::stderr(), "       run: {hint}");
-            Ok(FOUND_PROBLEMS)
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            let _ = writeln!(
-                std::io::stderr(),
-                "error: {} is missing or out of date",
-                path.display()
-            );
-            let _ = writeln!(std::io::stderr(), "       run: {hint}");
-            Ok(FOUND_PROBLEMS)
-        }
-        Err(e) => Err(Error::io(path, e)),
-    }
-}
-
-/// The Claude Code `settings.json` registration, naming `path`.
-fn claude_snippet(path: &Path) -> String {
-    const TEMPLATE: &str = "register in ~/.claude/settings.json:\n\n{\n  \"hooks\": {\n    \"PostToolUse\": [\n      {\n        \"matcher\": \"Write|Edit\",\n        \"hooks\": [{ \"type\": \"command\", \"command\": \"node {path}\" }]\n      }\n    ],\n    \"Stop\": [\n      {\n        \"hooks\": [{ \"type\": \"command\", \"command\": \"node {path}\" }]\n      }\n    ]\n  }\n}\n";
-    TEMPLATE.replace("{path}", &path.display().to_string())
-}
-
 /// The shell activation snippet `completion` prints.
 fn completion_snippet(shell: CompletionShell) -> &'static str {
     match shell {
@@ -705,13 +543,5 @@ fn completion_snippet(shell: CompletionShell) -> &'static str {
         CompletionShell::Powershell => {
             "$env:COMPLETE = \"powershell\"; mnemex | Out-String | Invoke-Expression; Remove-Item Env:\\COMPLETE"
         }
-    }
-}
-
-/// The CLI word for a hook target.
-fn target_word(target: ExtensionTarget) -> &'static str {
-    match target {
-        ExtensionTarget::Pi => "pi",
-        ExtensionTarget::Claude => "claude",
     }
 }
