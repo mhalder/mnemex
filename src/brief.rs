@@ -167,7 +167,16 @@ fn build(root: &Path, project: NoteObject, budget: usize, mode: Mode) -> Result<
     let mut spokes = read_spokes(root, &project.id)?;
 
     let project_body = read_body(&project.path);
-    let changed_dates = last_change_dates(root)?;
+    // Only memories and contexts are ranked by date, so without either the
+    // vault walk and its `git log` are skipped.
+    let ranked = spokes
+        .iter()
+        .any(|s| matches!(s.note.kind, Kind::Memory | Kind::Context));
+    let changed_dates = if ranked {
+        last_change_dates(root)?
+    } else {
+        BTreeMap::new()
+    };
     for spoke in &mut spokes {
         spoke.changed = changed_dates
             .get(&spoke.note.path)
