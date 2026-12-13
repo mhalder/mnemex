@@ -89,6 +89,9 @@ pub struct Brief {
     pub human: String,
 }
 
+/// What a context's list line ends with when its body is over budget.
+const OMITTED: &str = " (body omitted, over budget)";
+
 /// The `brief` output budget default, in bytes.
 pub const DEFAULT_BUDGET: usize = 16384;
 
@@ -200,7 +203,10 @@ fn build(root: &Path, project: NoteObject, budget: usize) -> Result<Brief> {
         .map(|s| (s.note.id.clone(), s.changed.clone()))
         .collect();
 
-    // Decide which context bodies fit, newest first, then render once.
+    // Decide which context bodies fit, newest first, then render once. The
+    // prefix, the contexts list and `Next` are always emitted, so they are paid
+    // for first, with every body omitted; including a body then adds its
+    // section and drops its line's omission suffix.
     let prefix = prefix_text(
         &project,
         &project_body,
@@ -209,17 +215,14 @@ fn build(root: &Path, project: NoteObject, budget: usize) -> Result<Brief> {
         &adrs,
         follow_ups,
     );
-    let mut used = prefix.len();
-    let mut first_omitted = false;
+    let mut used = prefix.len() + render_tail(String::new(), &contexts, &next).len();
     for c in &mut contexts {
-        let section = context_section(c);
-        if !first_omitted && used + section.len() <= budget {
-            used += section.len();
-            c.body_included = true;
-        } else {
-            c.body_included = false;
-            first_omitted = true;
+        let section = context_section(c).len();
+        if used + section > budget.saturating_add(OMITTED.len()) {
+            break;
         }
+        used = used + section - OMITTED.len();
+        c.body_included = true;
     }
     let human = render_tail(prefix, &contexts, &next);
 
@@ -446,11 +449,7 @@ fn prefix_text(
 fn render_tail(mut out: String, contexts: &[Spoke], next: &[String]) -> String {
     out.push_str("\n## Contexts\n");
     for c in contexts {
-        let suffix = if c.body_included {
-            ""
-        } else {
-            " (body omitted, over budget)"
-        };
+        let suffix = if c.body_included { "" } else { OMITTED };
         let _ = writeln!(out, "- {} — {}{}", c.note.id, c.note.title, suffix);
     }
     for c in contexts {
