@@ -9,5 +9,6 @@ Usage: mnemex brief [OPTIONS]
 Options:
       --for <DIR>       The directory to ask about. Defaults to the working directory
       --budget <BYTES>  The output budget, in bytes. Defaults to 16384
+      --mode <MODE>     Who the brief is for. `subagent` leaves out open plans, follow-ups and `Next` [default: full] [possible values: full, subagent]
       --json            Emit the versioned envelope
   -h, --help            Print help

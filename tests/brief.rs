@@ -35,7 +35,25 @@ fn write_spoke(
 }
 
 fn brief_for(v: &Vault, budget: usize) -> brief::Brief {
-    brief::run(v.root(), &v.root().join("work/src"), None, budget).expect("brief")
+    brief::run(
+        v.root(),
+        &v.root().join("work/src"),
+        None,
+        budget,
+        brief::Mode::Full,
+    )
+    .expect("brief")
+}
+
+fn subagent_for(v: &Vault, budget: usize) -> brief::Brief {
+    brief::run(
+        v.root(),
+        &v.root().join("work/src"),
+        None,
+        budget,
+        brief::Mode::Subagent,
+    )
+    .expect("brief")
 }
 
 #[test]
@@ -233,6 +251,7 @@ fn brief_fails_when_no_project_owns_the_directory() {
         &v.root().join("lonely"),
         None,
         brief::DEFAULT_BUDGET,
+        brief::Mode::Full,
     )
     .expect_err("no project");
     assert!(err.to_string().contains("no project owns"), "{err}");
@@ -309,6 +328,7 @@ fn two_projects_with_the_same_repo_are_ambiguous_for_brief() {
         &v.root().join("work/src"),
         None,
         brief::DEFAULT_BUDGET,
+        brief::Mode::Full,
     )
     .expect_err("ambiguous");
     assert!(
@@ -869,4 +889,86 @@ fn no_budget_that_holds_the_fixed_sections_is_overshot() {
         );
     }
     assert_eq!(brief_for(&v, all).budget.used, all, "everything fits");
+}
+
+/// A project with an open plan, a closed plan carrying follow-ups, a memory
+/// and a context: every section a full brief can print.
+fn every_section(v: &Vault) {
+    let p = owned_project(v, "the purpose");
+    write_spoke(
+        v,
+        "plans",
+        "202609070816-open",
+        &p,
+        "status: open\n",
+        "Open",
+        "- [ ] a\n",
+    );
+    write_spoke(
+        v,
+        "plans",
+        "202609070817-done",
+        &p,
+        "status: done\n",
+        "Done",
+        "## Follow-ups\n\n- one\n",
+    );
+    write_spoke(v, "memories", "202609081100-m", &p, "", "M", "");
+    write_spoke(v, "contexts", "202609081101-c", &p, "", "C", "ctx\n");
+}
+
+#[test]
+fn a_subagent_brief_leaves_out_plans_follow_ups_and_next() {
+    let v = Vault::new();
+    every_section(&v);
+    let full = brief_for(&v, brief::DEFAULT_BUDGET);
+    assert!(full.human.contains("## Open plans"), "{}", full.human);
+
+    let b = subagent_for(&v, brief::DEFAULT_BUDGET);
+    assert!(b.plans.is_empty(), "{:?}", b.plans);
+    assert!(b.next.is_empty(), "{:?}", b.next);
+    assert_eq!(b.follow_ups, brief::FollowUps::default());
+    for absent in [
+        "## Open plans",
+        "Follow-ups:",
+        "## Next",
+        "202609070816-open",
+    ] {
+        assert!(!b.human.contains(absent), "{absent}: {}", b.human);
+    }
+    for present in [
+        "the purpose",
+        "## Memories",
+        "## ADRs",
+        "## Contexts",
+        "ctx\n",
+    ] {
+        assert!(b.human.contains(present), "{present}: {}", b.human);
+    }
+
+    let j: serde_json::Value = serde_json::from_str(&brief::json(&b)).expect("json");
+    assert_eq!(j["plans"], serde_json::json!([]));
+    assert_eq!(j["next"], serde_json::json!([]));
+    assert_eq!(
+        j["follow_ups"],
+        serde_json::json!({ "items": 0, "plans": 0 })
+    );
+    assert_eq!(j["text"], b.human.as_str());
+}
+
+#[test]
+fn the_bytes_a_subagent_brief_frees_go_to_context_bodies() {
+    let v = Vault::new();
+    every_section(&v);
+    let all = subagent_for(&v, usize::MAX / 2).human.len();
+
+    // At exactly the subagent brief's full size, the full brief's plans and
+    // `Next` leave no room for the body, and the subagent brief spends every
+    // freed byte on it.
+    let full = brief_for(&v, all);
+    assert!(!full.contexts[0].body_included, "{}", full.human);
+    let b = subagent_for(&v, all);
+    assert!(b.contexts[0].body_included, "{}", b.human);
+    assert_eq!(b.budget.used, all);
+    assert_eq!(b.budget.limit, all);
 }

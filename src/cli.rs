@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use clap::{Parser, Subcommand, ValueEnum, ValueHint};
 use clap_complete::engine::{ArgValueCandidates, ArgValueCompleter};
 
+use crate::brief::Mode;
 use crate::complete;
 
 /// Authors and validates notes in a governed markdown vault.
@@ -176,6 +177,10 @@ pub enum Command {
         /// The output budget, in bytes. Defaults to 16384.
         #[arg(long, value_name = "BYTES")]
         budget: Option<usize>,
+        /// Who the brief is for. `subagent` leaves out open plans, follow-ups
+        /// and `Next`.
+        #[arg(long, value_enum, default_value_t = Mode::Full)]
+        mode: Mode,
         /// Emit the versioned envelope.
         #[arg(long)]
         json: bool,

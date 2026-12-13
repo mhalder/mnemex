@@ -154,12 +154,18 @@ fn run(command: &Command) -> Result<u8, Error> {
             project_command(&existing_vault()?, &dir, *json)
         }
         Command::Show { id, json } => show_command(&existing_vault()?, id, *json),
-        Command::Brief { for_, budget, json } => {
+        Command::Brief {
+            for_,
+            budget,
+            mode,
+            json,
+        } => {
             let dir = for_.clone().unwrap_or(cwd()?);
             brief_command(
                 &existing_vault()?,
                 &dir,
                 budget.unwrap_or(brief::DEFAULT_BUDGET),
+                *mode,
                 *json,
             )
         }
@@ -472,8 +478,14 @@ fn project_output(answer: &ProjectAnswer, json: bool) -> u8 {
     }
 }
 
-fn brief_command(root: &Path, dir: &Path, budget: usize, json: bool) -> Result<u8, Error> {
-    match brief::run(root, dir, home().as_deref(), budget) {
+fn brief_command(
+    root: &Path,
+    dir: &Path,
+    budget: usize,
+    mode: brief::Mode,
+    json: bool,
+) -> Result<u8, Error> {
+    match brief::run(root, dir, home().as_deref(), budget, mode) {
         Ok(b) => {
             let output = if json {
                 brief::json(&b)

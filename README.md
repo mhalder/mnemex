@@ -64,7 +64,7 @@ mnemex resolve <id> [--json]
 mnemex list [--kind <k>] [--project <id>] [--tag <t>]... [--json]
 mnemex project --for <dir> [--json]
 mnemex show <id> [--json]
-mnemex brief --for <dir> [--budget <bytes>] [--json]
+mnemex brief --for <dir> [--budget <bytes>] [--mode <full|subagent>] [--json]
 mnemex follow-ups [--for <dir> | --project <id>] [--json]
 ```
 
@@ -161,9 +161,16 @@ vault size and safe to run from a status line every few hundred milliseconds.
 `mnemex brief --for <dir>` prints the project body verbatim, the open plans
 with their step counts, memories newest first, ADRs, contexts, and a `Next`
 block telling the session which plan to read first and which done plans to
-close. Context bodies are cut to an output budget (default 16384 bytes).
-`--json` carries the same printed text in `text`, beside the lists it was
-rendered from.
+close. Context bodies are cut to an output budget (default 16384 bytes): the
+sections above, the list of contexts and `Next` are always printed, and a body
+is included, newest first, only while the whole output stays within the
+budget. `--json` carries the same printed text in `text`, beside the lists it
+was rendered from.
+
+`--mode subagent` briefs an agent whose plan belongs to the session that
+delegated to it: it leaves out the open plans, the follow-up count and `Next`
+(empty `plans`, `next` and zero `follow_ups` in `--json`), and the bytes that
+frees go to context bodies.
 
 A plan closes once its goal is met, so its follow-ups are work beyond the goal
 that survives the plan. The brief counts them in one line, `Follow-ups: <n> in
