@@ -238,8 +238,10 @@ fn build(
         FollowUps::default()
     };
 
+    // Nor does a subagent's brief name a plan through its dates.
     let changed: BTreeMap<String, String> = spokes
         .iter()
+        .filter(|s| full || s.note.kind != Kind::Plan)
         .map(|s| (s.note.id.clone(), s.changed.clone()))
         .collect();
 
@@ -303,17 +305,22 @@ fn read_spokes(root: &Path, project: &str) -> Result<Vec<Spoke>> {
         .collect())
 }
 
-/// Mark the context bodies that fit under `budget`, newest first, stopping at
-/// the first that does not. `fixed` is the output with every body omitted;
-/// including a body adds its section and drops its line's omission suffix.
+/// Mark the context bodies that fit under `budget`: the longest run of them,
+/// newest first, whose output stays within it. `fixed` is the output with
+/// every body omitted; including a body adds its section and drops its line's
+/// omission suffix. A heading-only section is shorter than that suffix, so the
+/// size is not monotonic in the run's length and every run is weighed.
 fn fit_bodies(fixed: usize, contexts: &mut [Spoke], budget: usize) {
-    let mut used = fixed;
-    for c in contexts {
-        let section = context_section(c).len();
-        if used + section > budget.saturating_add(OMITTED.len()) {
-            break;
+    let mut size = fixed;
+    let mut fits = 0;
+    for (i, c) in contexts.iter().enumerate() {
+        // `size` holds this context's omitted line, suffix included.
+        size = size + context_section(c).len() - OMITTED.len();
+        if size <= budget {
+            fits = i + 1;
         }
-        used = used + section - OMITTED.len();
+    }
+    for c in &mut contexts[..fits] {
         c.body_included = true;
     }
 }
