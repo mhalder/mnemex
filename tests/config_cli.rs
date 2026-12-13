@@ -166,7 +166,7 @@ fn new_project_path_honours_the_list() {
 fn the_hook_honours_the_list() {
     let v = Vault::new();
     let p = missing_project(&v);
-    let payload = serde_json::json!({ "tool_input": { "file_path": p } }).to_string();
+    let payload = serde_json::json!({ "toolName": "write", "input": { "path": p } }).to_string();
     let out = hook(&mut mnemex(&v), &payload);
     assert!(String::from_utf8_lossy(&out.stdout).contains("MX403"));
     v.config(&listed());
@@ -180,7 +180,7 @@ fn a_broken_config_does_not_fail_the_hook_and_is_a_debug_note() {
     let v = Vault::new();
     let p = missing_project(&v);
     let path = v.config("absent = [\n");
-    let payload = serde_json::json!({ "tool_input": { "file_path": p } }).to_string();
+    let payload = serde_json::json!({ "toolName": "write", "input": { "path": p } }).to_string();
 
     let out = hook(&mut mnemex(&v), &payload);
     assert_eq!(out.status.code(), Some(0));

@@ -69,7 +69,7 @@ such decisions (its docs, its own ADRs), otherwise to an ADR.
 ## Updating
 
 This skill is one file in the tool's repository. The skills CLI installs it
-(`skills add mhalder/mnemex -g -a pi -a claude-code -y`) and `skills update`
+(`skills add mhalder/mnemex -g -a pi -y`) and `skills update`
 refreshes it from the repository's default branch.
 
 ## Exit codes

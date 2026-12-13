@@ -124,7 +124,7 @@ pub enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Read a tool-event payload on stdin and report on the write.
+    /// Read a Pi tool-event payload on stdin and report on the write.
     Hook,
     /// List every note, including one whose frontmatter does not parse.
     List {
@@ -192,31 +192,11 @@ pub enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Print an embedded hook, or install or check the installed one.
-    Extension {
-        /// Which agent's hook: Pi's extension or Claude Code's hook.
-        target: ExtensionTarget,
-        /// Write the hook to DIR/mnemex.ts. Defaults to the agent's extensions or hooks directory.
-        #[arg(long, value_name = "DIR", value_hint = ValueHint::DirPath, conflicts_with = "check")]
-        install: Option<Option<PathBuf>>,
-        /// Exit 1 when DIR/mnemex.ts is missing or differs from the embedded hook.
-        #[arg(long, value_name = "DIR", value_hint = ValueHint::DirPath, conflicts_with = "install")]
-        check: Option<Option<PathBuf>>,
-    },
     /// Print the shell-completion activation snippet.
     Completion {
         /// The shell whose activation snippet to print.
         shell: CompletionShell,
     },
-}
-
-/// Which agent a hook is for.
-#[derive(Clone, Copy, Debug, ValueEnum)]
-pub enum ExtensionTarget {
-    /// The Pi extension.
-    Pi,
-    /// The Claude Code command hook.
-    Claude,
 }
 
 /// The shells whose activation snippet `completion` prints.

@@ -54,7 +54,6 @@ mnemex rename <note> <new title> [--dry-run]
 mnemex delete <note>
 mnemex adopt <file> --kind <k> [--project <id>] [--status <s>] [--tag <t>]... [--ref <url>]...
 
-mnemex extension <pi|claude> [--install [dir]] [--check [dir]]
 mnemex completion <bash|zsh|fish|elvish|powershell>
 
 mnemex check [--path <file>] [--json]
@@ -175,54 +174,35 @@ follow-ups` lists them in full, on demand.
 
 The skill lives in this repository and installs with the
 [skills CLI](https://github.com/vercel-labs/skills), which writes it to
-`~/.agents/skills/mnemex`, the directory Pi reads. The write-check extension
-ships inside the binary and installs with it:
+`~/.agents/skills/mnemex`, the directory Pi reads:
 
 ```
-$ skills add mhalder/mnemex -g -a pi -a claude-code -y
-$ mnemex extension pi --install
-created ~/.pi/agent/extensions/mnemex.ts
+$ skills add mhalder/mnemex -g -a pi -y
 ```
 
-`extension pi` writes the Pi extension to `$PI_CODING_AGENT_DIR/extensions` or
-`~/.pi/agent/extensions`, and a directory argument overrides it. `--check`
-replaces `--install` to byte-compare the installed file and exit 1 when it is
-missing or stale. It does not touch the vault.
+The write check runs from a Pi extension kept in the Pi configuration, not in
+this repository or the binary. After each write through an editing tool, it
+pipes Pi's tool event to `mnemex hook` on stdin, cut to
+`{ "toolName": "write", "input": { "path": "/abs/path.md" } }`. The hook
+prints nothing for a clean note or a path that is no note of the vault,
+`{ "decision": "block", "reason": "..." }` when the note has errors, and
+`{ "hookSpecificOutput": { "hookEventName": "PostToolUse", "additionalContext": "..." } }`
+when it has only warnings. It exits `0` either way, so it never fails the
+write; `MNEMEX_HOOK_DEBUG` makes it say on stderr why it stayed silent.
+Agents should not invoke it by hand.
 
-## Using with Claude Code
-
-Claude Code reads skills from `~/.claude/skills`, so run the same skills CLI
-command: it writes the canonical file at `~/.agents/skills/mnemex`, the
-directory Pi reads, and makes `~/.claude/skills/mnemex` a symlink to it.
-
-`mnemex extension claude --install` writes the same write check as one command
-hook, run by Node directly, to `~/.claude/hooks/mnemex.ts` (a directory
-argument overrides it). It prints the `settings.json` snippet to register the
-hook for `PostToolUse` (matcher `Write|Edit`) and `Stop`; it does not edit
-`settings.json` itself.
-
-`hook` already answers in Claude's hook envelope, so a write that fails the
-check reaches the model as a block reason.
-
-Both integrations sweep the whole vault with `check` at the end of every turn,
-not only after a write through the editing tools, so a shell write, an editor,
-or another session is caught too. Findings are shown as one line of counts,
-and `mnemex check` lists them; the line is shown only when the findings differ
-from what that session last showed, and a vault that turns clean says so once.
-Pi keeps the last shown sweep in memory; Claude runs each hook as its own
-process, so it keeps a digest per session under `$XDG_RUNTIME_DIR` (or the
-temp directory) and shows findings as a `systemMessage`.
-
-The binary embeds all three of these files. A shell status line can use
-`mnemex project --for "$PWD" --json`. The `hook` subcommand is for Pi's
-extension and other tool-event integrations; agents should not invoke it by
-hand. It judges a written file against the one vault: only a `.md` file
+The hook judges a written file against the one vault: only a `.md` file
 directly inside one of that vault's governed folders is checked, so a
 repository's own `plans/` folder, or an archive inside the vault, is never
-mistaken for the vault. `check --path` uses the same rule. A whole-vault
-`check` also derives each field's Obsidian property type from the schema and
-fails when `.obsidian/types.json` disagrees; `check --path` checks the one
-note and not the file.
+mistaken for the vault. `check --path` uses the same rule. The hook sees only
+writes made through editing tools, so the extension also sweeps the whole vault
+with `check` at the end of every turn, which catches a shell write, an editor,
+or another session.
+
+A shell status line can use `mnemex project --for "$PWD" --json`. A
+whole-vault `check` also derives each field's Obsidian property type from the
+schema and fails when `.obsidian/types.json` disagrees; `check --path` checks
+the one note and not the file.
 
 ## One writer
 

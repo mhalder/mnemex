@@ -332,7 +332,7 @@ fn the_hook_blocks_a_bad_write_and_is_silent_on_a_good_one() {
         "202609061400-a",
         "project: \"[[202609061846-p]]\"\nstatus: maybe\n",
     );
-    let payload = serde_json::json!({ "tool_input": { "file_path": bad } }).to_string();
+    let payload = serde_json::json!({ "toolName": "write", "input": { "path": bad } }).to_string();
     let mut c = mnemex(&v);
     c.args(["hook"]);
     let mut child = c
@@ -355,7 +355,7 @@ fn the_hook_blocks_a_bad_write_and_is_silent_on_a_good_one() {
         "202609081100-m",
         "project: \"[[202609061846-p]]\"\n",
     );
-    let payload = serde_json::json!({ "tool_input": { "file_path": good } }).to_string();
+    let payload = serde_json::json!({ "toolName": "write", "input": { "path": good } }).to_string();
     let mut c = mnemex(&v);
     c.args(["hook"]);
     let mut child = c
@@ -815,7 +815,7 @@ fn an_authoring_verb_handed_a_slug_names_the_id_to_use() {
 fn the_hook_debug_branch_reports_reasons() {
     let v = Vault::new();
     let p = v.write("daily", "x", "not a note\n");
-    let payload = serde_json::json!({ "tool_input": { "file_path": p } }).to_string();
+    let payload = serde_json::json!({ "toolName": "write", "input": { "path": p } }).to_string();
     let mut c = mnemex(&v);
     c.args(["hook"]).env("MNEMEX_HOOK_DEBUG", "1");
     let mut child = c
@@ -840,7 +840,8 @@ fn the_hook_debug_branch_reports_reasons() {
 
 #[test]
 fn a_hook_with_no_vault_is_silent() {
-    let payload = serde_json::json!({ "tool_input": { "file_path": "/x/y.md" } }).to_string();
+    let payload =
+        serde_json::json!({ "toolName": "write", "input": { "path": "/x/y.md" } }).to_string();
     let mut c = Command::cargo_bin("mnemex").expect("binary");
     c.args(["hook"])
         .env_remove("MNEMEX_VAULT")
@@ -863,7 +864,8 @@ fn a_hook_with_no_vault_is_silent() {
 
 #[test]
 fn a_hook_with_no_vault_and_debug_on_reports_the_reason() {
-    let payload = serde_json::json!({ "tool_input": { "file_path": "/x/y.md" } }).to_string();
+    let payload =
+        serde_json::json!({ "toolName": "write", "input": { "path": "/x/y.md" } }).to_string();
     let mut c = Command::cargo_bin("mnemex").expect("binary");
     c.args(["hook"])
         .env_remove("MNEMEX_VAULT")

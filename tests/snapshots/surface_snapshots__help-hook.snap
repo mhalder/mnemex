@@ -2,7 +2,7 @@
 source: tests/surface_snapshots.rs
 expression: "help(&[verb])"
 ---
-Read a tool-event payload on stdin and report on the write
+Read a Pi tool-event payload on stdin and report on the write
 
 Usage: mnemex hook
 

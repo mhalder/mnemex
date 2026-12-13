@@ -13,7 +13,6 @@ stage checks only the tools it needs and names what is missing:
 | --- | --- |
 | `fmt`, `clippy`, `doc`, `test` | `cargo` |
 | `msrv` | `cargo`, `rustup`; the gate installs the declared toolchain when it is missing |
-| `node` | Node 24 or newer, `npm`, `npx` |
 | `deny` | `cargo install cargo-deny` |
 | `coverage` | `cargo`, `cargo install cargo-llvm-cov` |
 
@@ -30,7 +29,7 @@ pass before a commit:
 ```
 
 CI runs one job per stage, each `./scripts/gate.sh <stage>`. The stages are
-`fmt`, `clippy`, `doc`, `msrv`, `test`, `node`, `deny`, `coverage`; no argument
+`fmt`, `clippy`, `doc`, `msrv`, `test`, `deny`, `coverage`; no argument
 means `all`, which runs them in that order. Each stage checks only its own
 prerequisites and refuses a missing tool with exit 2 before running anything;
 `all` checks every tool before any stage runs.
@@ -42,7 +41,6 @@ prerequisites and refuses a missing tool with exit 2 before running anything;
 | `cargo doc --no-deps`, rustdoc warnings denied | a dangling doc link, which no other gate builds |
 | `cargo check` on the declared `rust-version` | a dependency or language feature newer than the MSRV |
 | `cargo test` | everything below |
-| `npm ci`, `tsc`, `node --test` | the Pi extension and the Claude hook, against the Pi types pinned in `package.json` |
 | `cargo deny check` | a RustSec advisory, a yanked crate, a licence outside `deny.toml`'s list, an unknown source |
 | coverage | a line floor of 95%, in total **and in every file** |
 
@@ -97,9 +95,8 @@ src/check.rs        the rules; src/diagnostic.rs their codes
 src/authoring.rs    new, adopt, set, rename, delete
 src/query.rs        resolve, list, show, project
 src/frontmatter.rs  the parse/span/emit engine
+src/hook.rs         the write hook Pi's extension pipes its tool events to
 skills/mnemex/      the skill
-extensions/          the Pi extension
-hooks/              the Claude hook
 scripts/gate.sh     every gate
 ```
 
@@ -155,9 +152,6 @@ pinned exact:
 `cargo update` resolves only versions compatible with the declared
 `rust-version`, and says which it held back. Raising the MSRV is a decision,
 not a side effect of an update.
-
-`package.json` pins the hook toolchain exact. `@types/node` tracks the Node
-major the hooks run on, not the newest `@types/node`.
 
 ## Releasing
 

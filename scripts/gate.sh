@@ -19,8 +19,7 @@ fi
 
 step() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 
-MIN_NODE=24
-STAGES="fmt clippy doc msrv test node deny coverage"
+STAGES="fmt clippy doc msrv test deny coverage"
 
 stage=${1:-all}
 case " $STAGES all " in
@@ -41,17 +40,6 @@ need() {
     command -v "$tool" >/dev/null || missing+=("$tool")
   done
 }
-# The hook step needs npm, npx and a new-enough node as one prerequisite.
-need_node() {
-  need npm npx node
-  if command -v node >/dev/null; then
-    local node_major
-    node_major=$(node -p 'process.versions.node.split(".")[0]')
-    if ! [[ $node_major =~ ^[0-9]+$ ]] || ((node_major < MIN_NODE)); then
-      missing+=("node >= ${MIN_NODE} (found ${node_major:-none})")
-    fi
-  fi
-}
 refuse_missing() {
   if ((${#missing[@]})); then
     printf 'missing prerequisites: %s\n' "${missing[*]}" >&2
@@ -65,7 +53,6 @@ prereq_clippy()   { need cargo; }
 prereq_doc()      { need cargo; }
 prereq_msrv()     { need cargo rustup; }
 prereq_test()     { need cargo; }
-prereq_node()     { need_node; }
 prereq_deny()     { need cargo cargo-deny; }
 prereq_coverage() { need cargo cargo-llvm-cov; }
 
@@ -108,15 +95,6 @@ gate_test() {
   cargo test --all-features --locked
 }
 
-gate_node() {
-  step "Pi extension and Claude hook: tsc and node --test"
-  # extensions/pi.ts ships inside the binary, so it is held to Pi's own types
-  # and to tests of its path handling like any other source.
-  npm ci --ignore-scripts --no-audit --no-fund
-  npx --no-install tsc -p tsconfig.json
-  node --test 'tests/pi/*.test.ts' 'tests/claude/*.test.ts'
-}
-
 gate_deny() {
   step "cargo deny check"
   # Advisories, yanked crates, licences and sources. It reads the same RustSec
@@ -134,7 +112,6 @@ gate_coverage() {
 if [[ $stage == all ]]; then
   # A bare run refuses every missing tool before any gate runs.
   need cargo rustup cargo-deny cargo-llvm-cov
-  need_node
   refuse_missing
   for s in $STAGES; do
     "gate_$s"

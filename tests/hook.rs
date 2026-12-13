@@ -8,12 +8,7 @@ use mnemex::hook;
 use support::Vault;
 
 fn payload(path: &std::path::Path) -> String {
-    serde_json::json!({
-        "hook_event_name": "PostToolUse",
-        "tool_name": "Write",
-        "tool_input": { "file_path": path },
-    })
-    .to_string()
+    serde_json::json!({ "toolName": "write", "input": { "path": path } }).to_string()
 }
 
 fn project(v: &Vault, id: &str) {
@@ -89,40 +84,6 @@ fn warnings_alone_inform_rather_than_block() {
 }
 
 #[test]
-fn a_pi_tool_result_payload_names_the_path_as_input_path() {
-    let v = Vault::new();
-    let p = v.note(
-        "adrs",
-        "202609061400-a",
-        "project: \"[[202609061846-p]]\"\nstatus: maybe\n",
-    );
-    project(&v, "202609061846-p");
-    let payload = serde_json::json!({ "toolName": "write", "input": { "path": p } }).to_string();
-    let out = hook::respond_at(&payload, v.root(), Env::default())
-        .0
-        .expect("blocked");
-    assert!(out.contains("MX102"), "{out}");
-}
-
-#[test]
-fn the_path_may_come_from_either_response_shape() {
-    let v = Vault::new();
-    let p = v.note(
-        "adrs",
-        "202609061400-a",
-        "project: \"[[202609061846-p]]\"\nstatus: maybe\n",
-    );
-    project(&v, "202609061846-p");
-    for key in ["file_path", "filePath"] {
-        let payload = serde_json::json!({ "tool_response": { key: p } }).to_string();
-        let out = hook::respond_at(&payload, v.root(), Env::default())
-            .0
-            .expect("blocked");
-        assert!(out.contains("\"block\""), "{key}: {out}");
-    }
-}
-
-#[test]
 fn a_sibling_of_an_unexpected_type_does_not_hide_the_written_path() {
     let v = Vault::new();
     let p = v.note(
@@ -132,9 +93,9 @@ fn a_sibling_of_an_unexpected_type_does_not_hide_the_written_path() {
     );
     project(&v, "202609061846-p");
     for payload in [
-        serde_json::json!({ "tool_input": { "file_path": p }, "tool_response": "File written" }),
-        serde_json::json!({ "tool_input": { "path": 3, "file_path": p } }),
-        serde_json::json!({ "tool_input": { "file_path": p }, "input": [1, 2] }),
+        serde_json::json!({ "toolName": 3, "input": { "path": p } }),
+        serde_json::json!({ "toolName": "edit", "input": { "path": p, "edits": [1, 2] } }),
+        serde_json::json!({ "result": "File written", "input": { "path": p } }),
     ] {
         let out = hook::respond_at(&payload.to_string(), v.root(), Env::default());
         assert!(
@@ -146,28 +107,6 @@ fn a_sibling_of_an_unexpected_type_does_not_hide_the_written_path() {
 }
 
 #[test]
-fn tool_input_wins_over_tool_response() {
-    let v = Vault::new();
-    let bad = v.note(
-        "adrs",
-        "202609061400-a",
-        "project: \"[[202609061846-p]]\"\nstatus: maybe\n",
-    );
-    project(&v, "202609061846-p");
-    let good = v.note(
-        "memories",
-        "202609081100-n",
-        "project: \"[[202609061846-p]]\"\n",
-    );
-    let payload = serde_json::json!({
-        "tool_input": { "file_path": good },
-        "tool_response": { "file_path": bad },
-    })
-    .to_string();
-    assert_eq!(hook::respond_at(&payload, v.root(), Env::default()).0, None);
-}
-
-#[test]
 fn an_unparseable_payload_is_silent() {
     let v = Vault::new();
     for p in [
@@ -175,8 +114,9 @@ fn an_unparseable_payload_is_silent() {
         "not json",
         "{}",
         "[]",
-        "{\"tool_input\": {}}",
-        "{\"tool_input\": 3}",
+        "{\"input\": {}}",
+        "{\"input\": 3}",
+        "{\"input\": {\"path\": 3}}",
     ] {
         assert_eq!(
             hook::respond_at(p, v.root(), Env::default()).0,

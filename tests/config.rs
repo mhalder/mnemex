@@ -420,7 +420,7 @@ fn check_path_honours_the_list_but_does_not_report_on_it() {
 fn the_hook_honours_the_list() {
     let v = Vault::new();
     let p = missing_project(&v, LISTED);
-    let payload = serde_json::json!({ "tool_input": { "file_path": p } }).to_string();
+    let payload = serde_json::json!({ "toolName": "write", "input": { "path": p } }).to_string();
     let config = listing(&v, &[LISTED]);
     assert_eq!(hook::respond_at(&payload, v.root(), env(&config)).0, None);
     let unlisted = Config::default();
