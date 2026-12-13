@@ -954,6 +954,14 @@ fn a_subagent_brief_leaves_out_plans_follow_ups_and_next() {
         serde_json::json!({ "items": 0, "plans": 0 })
     );
     assert_eq!(j["text"], b.human.as_str());
+    // No plan id leaks through the dates either.
+    assert_eq!(
+        b.changed.keys().collect::<Vec<_>>(),
+        ["202609081100-m", "202609081101-c"]
+    );
+    assert!(!brief::json(&b).contains("202609070816-open"));
+    assert!(!brief::json(&b).contains("202609070817-done"));
+    assert!(full.changed.contains_key("202609070817-done"));
 }
 
 #[test]
@@ -1031,4 +1039,91 @@ fn brief_json_names_how_the_project_was_found_and_its_slug() {
     let j: serde_json::Value = serde_json::from_str(&brief::json(&b)).expect("json");
     assert_eq!(j["via"], "repo");
     assert_eq!(j["slug"], "mnemex-tool");
+}
+
+#[test]
+fn a_tiny_older_context_can_make_room_for_a_newer_body() {
+    // A heading-only context's section is shorter than the omission suffix it
+    // replaces, so including it shrinks the output: the newer body alone is
+    // over budget, but the two together fit exactly.
+    let v = Vault::new();
+    let p = owned_project(&v, "");
+    // Same date, so the lower id sorts first, as the newer.
+    write_spoke(
+        &v,
+        "contexts",
+        "202609081100-a",
+        &p,
+        "",
+        "Newer",
+        &format!("{}\n", "x".repeat(100)),
+    );
+    write_spoke(&v, "contexts", "202609081101-b", &p, "", "T", "");
+    let all = brief_for(&v, usize::MAX / 2);
+    assert!(all.contexts.iter().all(|c| c.body_included));
+    let all = all.human.len();
+
+    let b = brief_for(&v, all);
+    assert!(
+        b.contexts.iter().all(|c| c.body_included),
+        "{:?}",
+        b.contexts
+    );
+    assert_eq!(b.budget.used, all);
+    assert_eq!(b.budget.limit, all);
+}
+
+/// A vault with a `.git` directory, run through the binary with a canary `git`
+/// first on `PATH` that records each call; whether it was called.
+#[cfg(unix)]
+fn brief_spawns_git(v: &Vault) -> bool {
+    use assert_cmd::prelude::*;
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let bin = tempfile::tempdir().expect("tempdir");
+    let marker = bin.path().join("called");
+    let git = bin.path().join("git");
+    std::fs::write(
+        &git,
+        format!("#!/bin/sh\necho \"$@\" >> '{}'\nexit 1\n", marker.display()),
+    )
+    .expect("canary");
+    std::fs::set_permissions(&git, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let mut paths = vec![bin.path().to_path_buf()];
+    paths.extend(std::env::split_paths(&path));
+
+    let out = std::process::Command::cargo_bin("mnemex")
+        .expect("binary")
+        .args(["brief", "--json", "--for"])
+        .arg(v.root().join("work/src"))
+        .env("MNEMEX_VAULT", v.root())
+        .env_remove("MNEMEX_CONFIG")
+        .env("XDG_CONFIG_HOME", v.config_home())
+        .env("PATH", std::env::join_paths(paths).expect("PATH"))
+        .output()
+        .expect("run");
+    assert!(out.status.success(), "{out:?}");
+    marker.exists()
+}
+
+#[cfg(unix)]
+#[test]
+fn git_log_runs_only_when_a_memory_or_context_is_ranked() {
+    let v = Vault::new();
+    let p = owned_project(&v, "");
+    v.dir(".git");
+    write_spoke(
+        &v,
+        "plans",
+        "202609070816-x",
+        &p,
+        "status: open\n",
+        "X",
+        "- [ ] a\n",
+    );
+    assert!(!brief_spawns_git(&v), "no memory or context: no git log");
+
+    write_spoke(&v, "contexts", "202609081100-c", &p, "", "C", "ctx\n");
+    assert!(brief_spawns_git(&v), "a context is ranked: git log runs");
 }
