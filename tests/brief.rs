@@ -810,3 +810,63 @@ fn a_multi_byte_blank_line_in_a_follow_up_does_not_break_the_brief() {
         b.human
     );
 }
+
+/// A project with an open plan, so `Next` is rendered, and `n` contexts of
+/// long titles and bodies, so the contexts list weighs something.
+fn listed_contexts(v: &Vault, n: usize) {
+    let p = owned_project(v, "the purpose");
+    write_spoke(
+        v,
+        "plans",
+        "202609070816-x",
+        &p,
+        "status: open\n",
+        "X",
+        "- [ ] a\n",
+    );
+    for i in 0..n {
+        write_spoke(
+            v,
+            "contexts",
+            &format!("20260908110{i}-c"),
+            &p,
+            "",
+            &format!("A context with a long title, number {i}"),
+            &format!("{}\n", "x".repeat(300)),
+        );
+    }
+}
+
+#[test]
+fn a_body_fits_exactly_when_the_contexts_list_and_next_are_counted() {
+    let v = Vault::new();
+    listed_contexts(&v, 1);
+    let all = brief_for(&v, usize::MAX / 2).human.len();
+
+    let b = brief_for(&v, all);
+    assert!(b.contexts[0].body_included, "{}", b.human);
+    assert_eq!(b.budget.used, all);
+
+    // One byte short, the body no longer fits, though it would beside the
+    // prefix alone.
+    let b = brief_for(&v, all - 1);
+    assert!(!b.contexts[0].body_included, "{}", b.human);
+    assert!(b.budget.used <= b.budget.limit, "{}", b.human);
+}
+
+#[test]
+fn no_budget_that_holds_the_fixed_sections_is_overshot() {
+    let v = Vault::new();
+    listed_contexts(&v, 4);
+    let fixed = brief_for(&v, 0).human.len();
+    let all = brief_for(&v, usize::MAX / 2).human.len();
+    for budget in fixed..=all + 1 {
+        let b = brief_for(&v, budget);
+        assert!(
+            b.budget.used <= budget,
+            "budget {budget}: used {}",
+            b.budget.used
+        );
+    }
+    assert_eq!(brief_for(&v, all).budget.used, all, "everything fits");
+}
