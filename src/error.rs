@@ -233,7 +233,7 @@ pub enum Error {
     #[error("vault uses schema v{found}; this mnemex supports up to v{supported} — upgrade mnemex")]
     UnsupportedSchema {
         /// The schema the vault declares.
-        found: u32,
+        found: u64,
         /// The newest schema this binary supports.
         supported: u32,
     },
