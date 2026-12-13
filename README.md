@@ -227,7 +227,9 @@ newer schema than the binary supports is refused with exit `2` by every verb
 that reads or writes the vault, the hook included, naming both versions:
 `vault uses schema v2; this mnemex supports up to v1 — upgrade mnemex`. A
 file that is not TOML, has no `schema`, or holds anything but a whole number
-of 1 or more there is refused the same way, naming the file.
+of 1 or more there is refused the same way, naming the file, and so is one
+that is there but cannot be read, a dangling symlink included. Shell completion
+offers nothing from such a vault.
 
 ## One writer
 

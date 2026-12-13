@@ -254,6 +254,36 @@ fn the_binary_answers_each_shell() {
     );
 }
 
+/// Completion reads the vault, so a vault whose schema this binary does not
+/// support offers nothing rather than notes it may misread.
+#[test]
+fn a_vault_with_an_unsupported_schema_offers_nothing() {
+    let v = Vault::new();
+    seed(&v);
+    let ask = || {
+        let mut cmd = Command::cargo_bin("mnemex").expect("binary");
+        let out = cmd
+            .env("MNEMEX_VAULT", v.root())
+            .env("COMPLETE", "bash")
+            .env("_CLAP_COMPLETE_INDEX", "2")
+            .args(["--", "mnemex", "show", "home"])
+            .output()
+            .expect("run");
+        assert!(out.status.success(), "{out:?}");
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    assert_eq!(ask(), "202609231653-home-lab\n202609250900-harden-home");
+    let newer = mnemex::vault::SUPPORTED_SCHEMA + 1;
+    std::fs::write(
+        v.root().join(mnemex::vault::MANIFEST),
+        format!("schema = {newer}\n"),
+    )
+    .expect("manifest");
+    assert_eq!(ask(), "");
+    std::fs::write(v.root().join(mnemex::vault::MANIFEST), "schema = 0\n").expect("manifest");
+    assert_eq!(ask(), "");
+}
+
 /// `mnemex completion <shell>` prints the activation snippet a shell sources
 /// on startup; it must parse in that shell. A shell that is not installed
 /// skips rather than fails: CI installs zsh and fish, a developer's machine
