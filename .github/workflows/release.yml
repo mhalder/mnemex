@@ -38,18 +38,25 @@ jobs:
           - target: x86_64-unknown-linux-musl
             runner: ubuntu-latest
             command: cargo
+            deployment_target: ''
           - target: aarch64-unknown-linux-musl
             runner: ubuntu-latest
             command: cross
+            deployment_target: ''
           - target: x86_64-apple-darwin
             # The Intel pool, not the arm64 one: the target builds natively here,
             # and a capacity squeeze on arm64 macOS runners cannot take both
             # macOS legs at once. Pinned labels, never `-latest`.
             runner: macos-26-intel
             command: cargo
+            # rustc's default floor for this target, frozen so a toolchain bump
+            # cannot raise the macOS version users need without a commit saying
+            # so. Checked against the Mach-O after the build.
+            deployment_target: '10.12'
           - target: aarch64-apple-darwin
             runner: macos-26
             command: cargo
+            deployment_target: '11.0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install Rust
@@ -68,7 +75,22 @@ jobs:
         if: matrix.command == 'cargo'
         run: rustup target add "${{ matrix.target }}"
       - name: Build
+        env:
+          MACOSX_DEPLOYMENT_TARGET: ${{ matrix.deployment_target }}
         run: ${{ matrix.command }} build --release --locked --target "${{ matrix.target }}"
+      - name: Check the declared macOS floor and that the binary runs
+        if: matrix.deployment_target != ''
+        # Two things the artifact alone can tell us: that the pin above reached
+        # the Mach-O, and that the binary launches on its own architecture.
+        # x86_64-apple-darwin is a Tier 2 Rust target, exercised nowhere else.
+        run: |
+          bin="target/${{ matrix.target }}/release/mnemex"
+          minos=$(otool -l "$bin" | awk '/LC_(BUILD_VERSION|VERSION_MIN_MACOSX)/ {found=1} found && ($1=="minos" || $1=="version") {print $2; exit}' || true)
+          if [ "$minos" != "${{ matrix.deployment_target }}" ]; then
+            echo "::error::$bin declares minos ${minos:-none}, expected ${{ matrix.deployment_target }}"
+            exit 1
+          fi
+          "$bin" --version
       - name: Package
         id: package
         env:
