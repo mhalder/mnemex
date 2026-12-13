@@ -178,10 +178,13 @@ pub fn set_words(args: &[String]) -> Vec<String> {
 // The `ArgValueCompleter` entry points `cli` attaches. Each reads the one vault
 // root and the word under the cursor.
 
+/// A vault whose schema this binary does not support, or cannot read, offers
+/// nothing: a Tab press has nowhere to report the refusal.
 fn in_vault(complete: impl FnOnce(&Path) -> Vec<CompletionCandidate>) -> Vec<CompletionCandidate> {
-    vault::root()
-        .map(|root| complete(&root))
-        .unwrap_or_default()
+    match vault::root() {
+        Ok(root) if vault::ensure_supported(&root).is_ok() => complete(&root),
+        _ => Vec::new(),
+    }
 }
 
 fn line() -> Vec<String> {
