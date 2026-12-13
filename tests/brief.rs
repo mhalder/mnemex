@@ -1009,3 +1009,26 @@ fn a_project_with_no_memories_or_contexts_dates_no_note() {
     let b = brief_for(&v, brief::DEFAULT_BUDGET);
     assert!(b.changed.values().all(|d| d.len() == 10), "{:?}", b.changed);
 }
+
+#[test]
+fn brief_json_names_how_the_project_was_found_and_its_slug() {
+    let v = Vault::new();
+    owned_project(&v, "");
+    let b = brief_for(&v, brief::DEFAULT_BUDGET);
+    let j: serde_json::Value = serde_json::from_str(&brief::json(&b)).expect("json");
+    assert_eq!(j["via"], "path");
+    assert_eq!(j["slug"], "p");
+
+    let v = Vault::new();
+    v.checkout("work", "git@github.com:owner/mnemex.git");
+    v.dir("work/src");
+    v.note(
+        "projects",
+        "202609061846-mnemex-tool",
+        "status: active\nrepo: github.com/owner/mnemex\n",
+    );
+    let b = brief_for(&v, brief::DEFAULT_BUDGET);
+    let j: serde_json::Value = serde_json::from_str(&brief::json(&b)).expect("json");
+    assert_eq!(j["via"], "repo");
+    assert_eq!(j["slug"], "mnemex-tool");
+}
