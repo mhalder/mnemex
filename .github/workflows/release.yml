@@ -212,6 +212,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag || github.ref_name }}
+          # This job checks out nothing, so gh has no repository to infer.
+          GH_REPO: ${{ github.repository }}
         # README.md promises libc-free Linux plus both macOS targets. Whatever
         # the release carries, this job states the gap instead of leaving it to
         # someone noticing a missing asset later.
