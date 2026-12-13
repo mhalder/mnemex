@@ -274,6 +274,21 @@ fn brief_prints_the_project_body_and_open_plans() {
     assert!(out.contains("some purpose"), "{out}");
     assert!(out.contains("## Open plans"), "{out}");
     assert!(out.contains("202609070816-x — "), "{out}");
+
+    let dir = deep.display().to_string();
+    let (code, full, _) = run(mnemex(&v).args(["brief", "--for", &dir, "--mode", "full"]));
+    assert_eq!((code, full), (0, out));
+    let (code, out, _) = run(mnemex(&v).args(["brief", "--for", &dir, "--mode", "subagent"]));
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("some purpose"), "{out}");
+    assert!(!out.contains("## Open plans"), "{out}");
+    let (code, out, _) =
+        run(mnemex(&v).args(["brief", "--for", &dir, "--mode", "subagent", "--json"]));
+    assert_eq!(code, 0, "{out}");
+    let j: serde_json::Value = serde_json::from_str(&out).expect("json");
+    assert_eq!(j["plans"], serde_json::json!([]));
+    let (code, _, err) = run(mnemex(&v).args(["brief", "--for", &dir, "--mode", "bogus"]));
+    assert_eq!(code, 2, "{err}");
 }
 
 // --- the rest of the surface ------------------------------------------------

@@ -89,19 +89,51 @@ pub struct Brief {
     pub human: String,
 }
 
+/// Who the brief is for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Mode {
+    /// A session that owns the work: every section.
+    #[default]
+    Full,
+    /// A subagent briefed by an orchestrator that owns the plans: no open
+    /// plans, follow-ups or `Next`.
+    Subagent,
+}
+
+/// By hand rather than derived, so `--help` lists the values on one line
+/// instead of a paragraph per variant.
+impl clap::ValueEnum for Mode {
+    fn value_variants<'a>() -> &'a [Self] {
+        &[Mode::Full, Mode::Subagent]
+    }
+
+    fn to_possible_value(&self) -> Option<clap::builder::PossibleValue> {
+        Some(clap::builder::PossibleValue::new(match self {
+            Mode::Full => "full",
+            Mode::Subagent => "subagent",
+        }))
+    }
+}
+
 /// What a context's list line ends with when its body is over budget.
 const OMITTED: &str = " (body omitted, over budget)";
 
 /// The `brief` output budget default, in bytes.
 pub const DEFAULT_BUDGET: usize = 16384;
 
-/// Build a brief for the project that owns `dir`.
+/// Build a brief in `mode` for the project that owns `dir`.
 ///
 /// # Errors
 /// Reports a vault that cannot be read, or a directory no project owns.
-pub fn run(root: &Path, dir: &Path, home: Option<&Path>, budget: usize) -> Result<Brief> {
+pub fn run(
+    root: &Path,
+    dir: &Path,
+    home: Option<&Path>,
+    budget: usize,
+    mode: Mode,
+) -> Result<Brief> {
     let project = project_at(root, dir, home)?;
-    build(root, project, budget)
+    build(root, project, budget, mode)
 }
 
 /// The project that owns `dir`, refusing as every project-scoped verb does.
@@ -131,28 +163,8 @@ pub fn project_at(root: &Path, dir: &Path, home: Option<&Path>) -> Result<NoteOb
 }
 
 /// Build the brief from an already-resolved project.
-fn build(root: &Path, project: NoteObject, budget: usize) -> Result<Brief> {
-    let index = Index::build(root)?;
-    let mut spokes: Vec<Spoke> = index
-        .spokes_of(&project.id)
-        .into_iter()
-        .map(|n| {
-            let (title, fields, body) = read_spoke(&n.path, n.kind);
-            Spoke {
-                note: NoteObject {
-                    id: n.id.clone(),
-                    kind: n.kind,
-                    path: n.path.clone(),
-                    title,
-                    fields,
-                },
-                changed: String::new(),
-                steps: (n.kind == Kind::Plan).then(|| count_steps(&body)),
-                body,
-                body_included: false,
-            }
-        })
-        .collect();
+fn build(root: &Path, project: NoteObject, budget: usize, mode: Mode) -> Result<Brief> {
+    let mut spokes = read_spokes(root, &project.id)?;
 
     let project_body = read_body(&project.path);
     let changed_dates = last_change_dates(root)?;
@@ -163,9 +175,11 @@ fn build(root: &Path, project: NoteObject, budget: usize) -> Result<Brief> {
             .unwrap_or_default();
     }
 
+    // A subagent's plan is its orchestrator's, so its brief carries none.
+    let full = mode == Mode::Full;
     let mut plans: Vec<Spoke> = spokes
         .iter()
-        .filter(|s| s.note.kind == Kind::Plan && status_of(s) != Some("done"))
+        .filter(|s| full && s.note.kind == Kind::Plan && status_of(s) != Some("done"))
         .cloned()
         .collect();
     plans.sort_by(|a, b| a.note.id.cmp(&b.note.id));
@@ -196,34 +210,31 @@ fn build(root: &Path, project: NoteObject, budget: usize) -> Result<Brief> {
     sort_newest(&mut contexts);
 
     let next = next_lines(&plans);
-    let follow_ups = count_follow_ups(&spokes);
+    let follow_ups = if full {
+        count_follow_ups(&spokes)
+    } else {
+        FollowUps::default()
+    };
 
     let changed: BTreeMap<String, String> = spokes
         .iter()
         .map(|s| (s.note.id.clone(), s.changed.clone()))
         .collect();
 
-    // Decide which context bodies fit, newest first, then render once. The
-    // prefix, the contexts list and `Next` are always emitted, so they are paid
-    // for first, with every body omitted; including a body then adds its
-    // section and drops its line's omission suffix.
+    // Decide which context bodies fit, then render once. The prefix, the
+    // contexts list and `Next` are always emitted, so they are paid for first.
     let prefix = prefix_text(
         &project,
         &project_body,
-        &plans,
+        full.then_some((plans.as_slice(), follow_ups)),
         &memories,
         &adrs,
-        follow_ups,
     );
-    let mut used = prefix.len() + render_tail(String::new(), &contexts, &next).len();
-    for c in &mut contexts {
-        let section = context_section(c).len();
-        if used + section > budget.saturating_add(OMITTED.len()) {
-            break;
-        }
-        used = used + section - OMITTED.len();
-        c.body_included = true;
-    }
+    fit_bodies(
+        prefix.len() + render_tail(String::new(), &contexts, &next).len(),
+        &mut contexts,
+        budget,
+    );
     let human = render_tail(prefix, &contexts, &next);
 
     Ok(Brief {
@@ -242,6 +253,46 @@ fn build(root: &Path, project: NoteObject, budget: usize) -> Result<Brief> {
         },
         human,
     })
+}
+
+/// Every spoke of `project`, read for the brief and not yet dated.
+fn read_spokes(root: &Path, project: &str) -> Result<Vec<Spoke>> {
+    let index = Index::build(root)?;
+    Ok(index
+        .spokes_of(project)
+        .into_iter()
+        .map(|n| {
+            let (title, fields, body) = read_spoke(&n.path, n.kind);
+            Spoke {
+                note: NoteObject {
+                    id: n.id.clone(),
+                    kind: n.kind,
+                    path: n.path.clone(),
+                    title,
+                    fields,
+                },
+                changed: String::new(),
+                steps: (n.kind == Kind::Plan).then(|| count_steps(&body)),
+                body,
+                body_included: false,
+            }
+        })
+        .collect())
+}
+
+/// Mark the context bodies that fit under `budget`, newest first, stopping at
+/// the first that does not. `fixed` is the output with every body omitted;
+/// including a body adds its section and drops its line's omission suffix.
+fn fit_bodies(fixed: usize, contexts: &mut [Spoke], budget: usize) {
+    let mut used = fixed;
+    for c in contexts {
+        let section = context_section(c).len();
+        if used + section > budget.saturating_add(OMITTED.len()) {
+            break;
+        }
+        used = used + section - OMITTED.len();
+        c.body_included = true;
+    }
 }
 
 /// Read a spoke's title, fields and body below its heading.
@@ -371,14 +422,14 @@ fn next_lines(plans: &[Spoke]) -> Vec<String> {
 }
 
 /// The sections that are always emitted, before the budget cuts in: the
-/// header, the project body, open plans, memories, and ADRs.
+/// header, the project body, open plans and their follow-up count when `plans`
+/// is given, memories, and ADRs.
 fn prefix_text(
     project: &NoteObject,
     project_body: &str,
-    plans: &[Spoke],
+    plans: Option<(&[Spoke], FollowUps)>,
     memories: &[Spoke],
     adrs: &[Spoke],
-    follow_ups: FollowUps,
 ) -> String {
     let path = project
         .fields
@@ -402,6 +453,26 @@ fn prefix_text(
         out.push('\n');
     }
 
+    if let Some((plans, follow_ups)) = plans {
+        plans_section(&mut out, plans, follow_ups);
+    }
+
+    out.push_str("\n## Memories\n");
+    for m in memories {
+        let _ = writeln!(out, "- {} {} — {}", m.changed, m.note.id, m.note.title);
+    }
+
+    out.push_str("\n## ADRs\n");
+    for a in adrs {
+        let status = status_of(a).unwrap_or("");
+        let _ = writeln!(out, "- {} — {} ({status})", a.note.id, a.note.title);
+    }
+
+    out
+}
+
+/// The `Open plans` section and the follow-up count that closes it.
+fn plans_section(out: &mut String, plans: &[Spoke], follow_ups: FollowUps) {
     out.push_str("\n## Open plans\n");
     for plan in plans {
         let steps = plan.steps.unwrap_or_default();
@@ -429,19 +500,6 @@ fn prefix_text(
             crate::report::plural(follow_ups.plans, "plan")
         );
     }
-
-    out.push_str("\n## Memories\n");
-    for m in memories {
-        let _ = writeln!(out, "- {} {} — {}", m.changed, m.note.id, m.note.title);
-    }
-
-    out.push_str("\n## ADRs\n");
-    for a in adrs {
-        let status = status_of(a).unwrap_or("");
-        let _ = writeln!(out, "- {} — {} ({status})", a.note.id, a.note.title);
-    }
-
-    out
 }
 
 /// Append the contexts list, the fitting context bodies, and `Next` to a
