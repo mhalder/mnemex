@@ -290,41 +290,46 @@ fn outcome_of(ctx: Ctx<'_>, command: &Command) -> Result<authoring::Outcome, Err
 /// support, which exits 2, as every verb does: rules it does not know would
 /// misjudge the write.
 fn hook_command() -> u8 {
-    let mut payload = String::new();
+    // Drain stdin before anything can return, so the writer never meets a
+    // closed pipe, and judge the vault before the payload: an unsupported
+    // vault is refused whatever the payload holds.
+    let mut raw = Vec::new();
+    let read = std::io::stdin().read_to_end(&mut raw);
+    if let Ok(root) = vault::root()
+        && let Err(e) = vault::ensure_supported(&root)
+    {
+        let _ = writeln!(std::io::stderr(), "error: {e}");
+        return REFUSED;
+    }
+    let Some(payload) = read.ok().and_then(|_| String::from_utf8(raw).ok()) else {
+        return OK;
+    };
     let home = home();
-    if std::io::stdin().read_to_string(&mut payload).is_ok() {
-        if let Ok(root) = vault::root()
-            && let Err(e) = vault::ensure_supported(&root)
-        {
-            let _ = writeln!(std::io::stderr(), "error: {e}");
-            return REFUSED;
+    // A broken config must not fail the write: the hook checks without the
+    // list, so a listed project's `MX403` shows, and says why in a note.
+    let (config, config_note) = match config::load() {
+        Ok(config) => (config, None),
+        Err(e) => (
+            config::Config::default(),
+            Some(format!("config not used: {e}")),
+        ),
+    };
+    let env = Env {
+        home: home.as_deref(),
+        config: Some(&config),
+    };
+    if std::env::var_os("MNEMEX_HOOK_DEBUG").is_some() {
+        let (out, debug) = hook::respond_with_debug(&payload, env);
+        for note in config_note.into_iter().chain(debug) {
+            eprintln!("mnemex hook: {note}");
         }
-        // A broken config must not fail the write: the hook checks without the
-        // list, so a listed project's `MX403` shows, and says why in a note.
-        let (config, config_note) = match config::load() {
-            Ok(config) => (config, None),
-            Err(e) => (
-                config::Config::default(),
-                Some(format!("config not used: {e}")),
-            ),
-        };
-        let env = Env {
-            home: home.as_deref(),
-            config: Some(&config),
-        };
-        if std::env::var_os("MNEMEX_HOOK_DEBUG").is_some() {
-            let (out, debug) = hook::respond_with_debug(&payload, env);
-            for note in config_note.into_iter().chain(debug) {
-                eprintln!("mnemex hook: {note}");
-            }
-            if let Some(out) = out {
-                print(&out);
-                print("\n");
-            }
-        } else if let Some(out) = hook::respond(&payload, env) {
+        if let Some(out) = out {
             print(&out);
             print("\n");
         }
+    } else if let Some(out) = hook::respond(&payload, env) {
+        print(&out);
+        print("\n");
     }
     OK
 }

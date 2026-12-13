@@ -24,15 +24,20 @@ pub const MANIFEST: &str = ".mnemex-vault.toml";
 ///
 /// # Errors
 /// [`Error::BadManifest`] for a manifest that is not TOML, lacks `schema`, or
-/// holds anything but a positive integer there; [`Error::Io`] for one that
-/// cannot be read.
-pub fn schema(root: &Path) -> Result<u32> {
+/// holds anything but a positive integer there; [`Error::Io`] for one that is
+/// there but cannot be read, a dangling symlink included.
+pub fn schema(root: &Path) -> Result<u64> {
     let path = root.join(MANIFEST);
-    let src = match std::fs::read_to_string(&path) {
-        Ok(src) => src,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(1),
-        Err(e) => return Err(Error::io(path, e)),
-    };
+    // Only a manifest that is not there at all is schema 1: one that is there
+    // but cannot be read, a dangling symlink included, is a failure.
+    if let Err(e) = std::fs::symlink_metadata(&path) {
+        return if e.kind() == std::io::ErrorKind::NotFound {
+            Ok(1)
+        } else {
+            Err(Error::io(path, e))
+        };
+    }
+    let src = std::fs::read_to_string(&path).map_err(|e| Error::io(&path, e))?;
     let bad = |at, message: String| Error::BadManifest {
         path: path.clone(),
         at,
@@ -44,10 +49,12 @@ pub fn schema(root: &Path) -> Result<u32> {
             e.message().trim_end().to_owned(),
         )
     })?;
-    if manifest.schema == 0 {
-        return Err(bad(None, "`schema` is 0".to_owned()));
-    }
-    Ok(manifest.schema)
+    // TOML integers are `i64`, so every one is read, and any too large for a
+    // `u32` is still a newer schema rather than a parse error.
+    u64::try_from(manifest.schema)
+        .ok()
+        .filter(|&n| n > 0)
+        .ok_or_else(|| bad(None, format!("`schema` is {}", manifest.schema)))
 }
 
 /// Refuse the vault at `root` unless this binary supports its schema.
@@ -57,7 +64,7 @@ pub fn schema(root: &Path) -> Result<u32> {
 /// and whatever [`schema`] reports.
 pub fn ensure_supported(root: &Path) -> Result<()> {
     let found = schema(root)?;
-    if found > SUPPORTED_SCHEMA {
+    if found > u64::from(SUPPORTED_SCHEMA) {
         return Err(Error::UnsupportedSchema {
             found,
             supported: SUPPORTED_SCHEMA,
@@ -70,7 +77,7 @@ pub fn ensure_supported(root: &Path) -> Result<()> {
 /// them.
 #[derive(serde::Deserialize)]
 struct Manifest {
-    schema: u32,
+    schema: i64,
 }
 
 /// One file directly inside a governed folder.

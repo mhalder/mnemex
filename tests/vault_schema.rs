@@ -21,6 +21,11 @@ fn mnemex(v: &Vault) -> Command {
 
 /// Run `args`, feeding `stdin`, and return the output.
 fn run(v: &Vault, args: &[&str], stdin: &str) -> Output {
+    run_bytes(v, args, stdin.as_bytes())
+}
+
+/// [`run`], feeding raw bytes.
+fn run_bytes(v: &Vault, args: &[&str], stdin: &[u8]) -> Output {
     let mut child = mnemex(v)
         .args(args)
         .stdin(Stdio::piped())
@@ -32,7 +37,7 @@ fn run(v: &Vault, args: &[&str], stdin: &str) -> Output {
         .stdin
         .as_mut()
         .expect("stdin")
-        .write_all(stdin.as_bytes())
+        .write_all(stdin)
         .expect("write");
     child.wait_with_output().expect("wait")
 }
@@ -145,7 +150,7 @@ fn a_manifest_that_does_not_declare_a_usable_schema_is_refused() {
         ("other = 1\n", "missing field `schema`"),
         ("schema = \"1\"\n", "invalid type"),
         ("schema = 1.5\n", "invalid type"),
-        ("schema = -1\n", "invalid value"),
+        ("schema = -1\n", "`schema` is -1"),
         ("schema = 0\n", "`schema` is 0"),
     ];
     for (text, reason) in cases {
@@ -194,4 +199,54 @@ fn a_manifest_that_cannot_be_read_is_an_io_failure() {
     ));
     let out = run(&v, &["check"], "");
     assert_eq!(out.status.code(), Some(2), "{out:?}");
+}
+
+/// The upgrade message for a vault declaring `found`.
+fn upgrade(found: u64) -> String {
+    format!(
+        "vault uses schema v{found}; this mnemex supports up to v{SUPPORTED_SCHEMA} — upgrade mnemex"
+    )
+}
+
+#[cfg(unix)]
+#[test]
+fn a_dangling_manifest_symlink_is_an_io_failure_not_schema_one() {
+    let v = vault(None);
+    let manifest = v.root().join(MANIFEST);
+    std::os::unix::fs::symlink(v.root().join("gone.toml"), &manifest).expect("symlink");
+    assert!(matches!(
+        mnemex::vault::schema(v.root()),
+        Err(mnemex::error::Error::Io { .. })
+    ));
+    let out = run(&v, &["check"], "");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{stderr}");
+    assert!(stderr.contains(&manifest.display().to_string()), "{stderr}");
+}
+
+#[test]
+fn a_schema_beyond_u32_is_still_a_newer_schema() {
+    let v = vault(Some("schema = 4294967296\n"));
+    let out = run(&v, &["check"], "");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{stderr}");
+    assert!(stderr.contains(&upgrade(4_294_967_296)), "{stderr}");
+}
+
+#[test]
+fn the_hook_refuses_a_newer_vault_even_when_stdin_is_not_utf8() {
+    let v = vault(Some(&format!("schema = {}\n", SUPPORTED_SCHEMA + 1)));
+    let out = run_bytes(&v, &["hook"], &[0xff, 0xfe]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{stderr}");
+    assert!(
+        stderr.contains(&upgrade(u64::from(SUPPORTED_SCHEMA) + 1)),
+        "{stderr}"
+    );
+
+    // On a supported vault, stdin that is not UTF-8 is still silence.
+    let v = vault(None);
+    let out = run_bytes(&v, &["hook"], &[0xff, 0xfe]);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert_eq!(out.stdout, b"");
 }
