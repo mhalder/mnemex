@@ -67,12 +67,20 @@ jobs:
         run: ./scripts/gate.sh msrv
 
   test:
-    name: Test (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    # The name carries the display name, not the runner label, so pinning or
+    # moving the macOS image never changes the context this ruleset requires.
+    # `macos-26` replaces `macos-latest` (macOS 26 arm64 since macOS 14 retired):
+    # -latest moves with GitHub's announcements, a pinned image does not.
+    name: Test (${{ matrix.name }})
+    runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        include:
+          - name: Linux
+            runner: ubuntu-latest
+          - name: macOS
+            runner: macos-26
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install Rust
