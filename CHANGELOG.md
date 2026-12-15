@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0](https://github.com/mhalder/mnemex/compare/v0.9.1...v0.10.0) - 2026-12-15
+
+### Added
+
+- refuse a vault whose schema this mnemex does not support
+- *(brief)* add via and slug to the JSON envelope
+- *(brief)* add --mode subagent
+
+### Changed
+
+- *(brief)* skip dating notes when none is ranked by date
+- [**breaking**] drop the extension verb and Claude Code support
+
+### Fixed
+
+- *(brief)* weigh every run of context bodies, and keep plan ids out of subagent dates
+- *(complete)* offer nothing from a vault with an unsupported schema
+- *(vault)* close three gaps in the schema guard
+- *(brief)* count the contexts list and Next block against the budget
+
 ## [0.9.1](https://github.com/mhalder/mnemex/compare/v0.9.0...v0.9.1) - 2026-12-06
 
 ### Fixed
