@@ -271,3 +271,65 @@ fn a_memory_stating_read_only_twice_is_protected() {
     assert_eq!(e.to_string(), refusal("202609081103-twice"));
     assert_eq!(files(v.root()), before);
 }
+
+fn unknown(id: &str) -> String {
+    format!(
+        "`{id}` is a memory whose frontmatter cannot be read, so it may be read-only: no `mnemex` verb writes, moves or deletes it until the owner repairs it in an editor"
+    )
+}
+
+#[test]
+fn adopt_refuses_to_move_a_stray_memory_whose_frontmatter_does_not_parse() {
+    let v = vault();
+    let stray = v.raw(
+        "memories",
+        "api-rules.md",
+        "---\nread-only: true\ntitle: API Rules: Auth\n---\n\n# API Rules\n",
+    );
+    let before = files(v.root());
+    let args = NewArgs {
+        project: Some(PROJECT),
+        ..NewArgs::default()
+    };
+    let e = authoring::adopt(ctx(&v), Kind::Memory, &stray, args).expect_err("adopt");
+    assert_eq!(e.to_string(), unknown("api-rules"));
+    assert_eq!(files(v.root()), before);
+}
+
+#[test]
+fn every_verb_refuses_a_memory_whose_frontmatter_does_not_parse() {
+    let v = vault();
+    let id = "202609081104-broken";
+    v.write(
+        "memories",
+        id,
+        "---\nread-only: true\ntitle: a: b\n---\n\n# Broken\n",
+    );
+    let before = files(v.root());
+    let errors = [
+        set(&v, id, "tags", &["a"], false).expect_err("set"),
+        authoring::rename(ctx(&v), id, "Fixed").expect_err("rename"),
+        authoring::rename_preview(ctx(&v), id, "Fixed").expect_err("preview"),
+        authoring::delete(ctx(&v), id).expect_err("delete"),
+    ];
+    for e in errors {
+        assert_eq!(e.to_string(), unknown(id));
+    }
+    assert_eq!(files(v.root()), before);
+}
+
+#[cfg(unix)]
+#[test]
+fn delete_refuses_a_memory_that_cannot_be_read() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let v = vault();
+    let m = v.root().join(format!("memories/{LOCKED}.md"));
+    std::fs::set_permissions(&m, std::fs::Permissions::from_mode(0o000)).expect("chmod");
+    if std::fs::read(&m).is_ok() {
+        return; // Root reads it anyway: nothing to prove.
+    }
+    let e = authoring::delete(ctx(&v), LOCKED).expect_err("delete");
+    std::fs::set_permissions(&m, std::fs::Permissions::from_mode(0o644)).expect("chmod back");
+    assert_eq!(e.to_string(), unknown(LOCKED));
+    assert!(m.is_file());
+}

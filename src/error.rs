@@ -195,6 +195,15 @@ pub enum Error {
         /// The protected memory.
         id: String,
     },
+    /// A verb that would write, move or remove a memory whose frontmatter
+    /// cannot be read, and so may be read-only.
+    #[error(
+        "`{id}` is a memory whose frontmatter cannot be read, so it may be read-only: no `mnemex` verb writes, moves or deletes it until the owner repairs it in an editor"
+    )]
+    MaybeReadOnly {
+        /// The memory.
+        id: String,
+    },
     /// A rename whose link rewrite would change a read-only memory.
     #[error(
         "renaming `{note}` would rewrite its link in `{memory}`, a read-only memory: no `mnemex` verb writes it, and only a human can clear `read-only`, in an editor"
