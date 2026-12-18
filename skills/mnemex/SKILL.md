@@ -65,6 +65,9 @@ such decisions (its docs, its own ADRs), otherwise to an ADR.
 - Never write into the vault from the shell.
 - Never remove a field to silence a diagnostic.
 - Authoring verbs one at a time.
+- A memory marked `read-only` is read and cited, never edited, renamed,
+  deleted or unprotected: ask the owner. `mnemex set <memory> read-only true`
+  protects one.
 
 ## Updating
 

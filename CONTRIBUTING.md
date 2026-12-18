@@ -96,6 +96,7 @@ src/authoring.rs    new, adopt, set, rename, delete
 src/query.rs        resolve, list, show, project
 src/frontmatter.rs  the parse/span/emit engine
 src/hook.rs         the write hook Pi's extension pipes its tool events to
+src/read_only.rs    what makes a memory read-only, for the verbs and the hook
 skills/mnemex/      the skill
 scripts/gate.sh     every gate
 ```
