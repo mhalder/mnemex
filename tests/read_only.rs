@@ -257,3 +257,17 @@ fn the_binary_refuses_with_exit_2_and_names_the_way_out() {
     after.retain(|p, _| !p.starts_with(v.config_home()));
     assert_eq!(after, before);
 }
+
+#[test]
+fn a_memory_stating_read_only_twice_is_protected() {
+    let v = vault();
+    v.note(
+        "memories",
+        "202609081103-twice",
+        &format!("project: \"[[{PROJECT}]]\"\nread-only: true\nread-only: false\n"),
+    );
+    let before = files(v.root());
+    let e = authoring::delete(ctx(&v), "202609081103-twice").expect_err("delete");
+    assert_eq!(e.to_string(), refusal("202609081103-twice"));
+    assert_eq!(files(v.root()), before);
+}

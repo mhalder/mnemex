@@ -343,3 +343,17 @@ fn the_binary_refuses_an_unsupported_vault_with_exit_2() {
     assert_eq!(out.status.code(), Some(2));
     assert!(out.stdout.is_empty());
 }
+
+#[test]
+fn a_memory_stating_read_only_twice_is_blocked() {
+    let (v, _) = vault();
+    let p = v.note(
+        "memories",
+        "202609081106-twice",
+        &format!("project: \"[[{PROJECT}]]\"\nread-only: true\nread-only: false\n"),
+    );
+    assert_eq!(
+        reason(v.root(), &p),
+        Some(protected_reason("202609081106-twice"))
+    );
+}
