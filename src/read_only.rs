@@ -6,8 +6,10 @@
 //! flag can be set by a verb but never cleared by one: only a human clears it,
 //! in an editor. Absent means `false`.
 //!
-//! The judgement is by text: the value whose text is `true`, quoted or not, is
-//! protected, so a spelling `MX111` reports still fails closed.
+//! The judgement fails closed: a value whose text is `true`, quoted or not, a
+//! `read-only` stated twice, and a memory that cannot be read or parsed all
+//! count, so a spelling `MX111` or `MX002` reports, or a broken block, never
+//! unlocks a memory.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -37,18 +39,62 @@ fn canonical(path: &Path) -> PathBuf {
     std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
-/// Every protected memory file of a vault, by the canonical path a write
-/// would land on, so a note that is a symlink to one is caught too.
+/// Why a memory file is closed to every writer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Why {
+    /// Its frontmatter says `read-only: true`, or states `read-only` twice.
+    ReadOnly,
+    /// It cannot be read, or its frontmatter does not parse, so it may be
+    /// read-only: closed until the owner repairs it.
+    Unknown,
+}
+
+/// One closed memory file: its filename stem and why it is closed.
+#[derive(Clone, Debug)]
+pub(crate) struct Closed {
+    /// The memory's filename stem, its id when the stem is a valid one.
+    pub(crate) id: String,
+    /// Why it is closed.
+    pub(crate) why: Why,
+}
+
+impl Closed {
+    /// The refusal a verb gives for writing, moving or removing it.
+    fn refusal(&self) -> Error {
+        let id = self.id.clone();
+        match self.why {
+            Why::ReadOnly => Error::ReadOnly { id },
+            Why::Unknown => Error::MaybeReadOnly { id },
+        }
+    }
+}
+
+/// Whether the memory file at `path` is closed, and why: `None` for one that
+/// is open, or not there at all.
+pub(crate) fn why_closed(path: &Path) -> Option<Why> {
+    let src = match std::fs::read_to_string(path) {
+        Ok(src) => src,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(_) => return Some(Why::Unknown),
+    };
+    match crate::frontmatter::parse(&src) {
+        Err(_) => Some(Why::Unknown),
+        Ok(doc) => is_protected(Kind::Memory, &doc).then_some(Why::ReadOnly),
+    }
+}
+
+/// Every closed memory file of a vault, by the canonical path a write would
+/// land on, so a note that is a symlink to one is caught too.
 #[derive(Debug, Default)]
 pub(crate) struct Protected {
-    /// Canonical path to the protected memory's filename stem.
-    by_path: BTreeMap<PathBuf, String>,
+    /// Canonical path to the closed memory there.
+    by_path: BTreeMap<PathBuf, Closed>,
 }
 
 impl Protected {
     /// Read every governed memory of the vault at `root`, strays included. A
-    /// memory that cannot be read or parsed is not listed: no verb rewrites
-    /// one.
+    /// memory that cannot be read or parsed is listed as [`Why::Unknown`]:
+    /// whether it is read-only cannot be told, so it fails closed.
     ///
     /// # Errors
     /// Reports a governed folder that cannot be read.
@@ -58,29 +104,41 @@ impl Protected {
             if file.kind != Kind::Memory {
                 continue;
             }
-            let protected = std::fs::read_to_string(&file.path)
-                .ok()
-                .and_then(|src| crate::frontmatter::parse(&src).ok())
-                .is_some_and(|doc| is_protected(file.kind, &doc));
-            if protected {
-                by_path.insert(canonical(&file.path), file.stem);
+            if let Some(why) = why_closed(&file.path) {
+                let id = file.stem;
+                by_path.insert(canonical(&file.path), Closed { id, why });
             }
         }
         Ok(Self { by_path })
     }
 
-    /// The protected memory a write to `path` would change, if any.
-    pub(crate) fn of(&self, path: &Path) -> Option<&str> {
-        self.by_path.get(&canonical(path)).map(String::as_str)
+    /// The closed memory a write to `path` would change, if any.
+    pub(crate) fn of(&self, path: &Path) -> Option<&Closed> {
+        self.by_path.get(&canonical(path))
     }
 
     /// Refuse a verb that would write, move or remove `path`.
     ///
     /// # Errors
-    /// [`Error::ReadOnly`] when `path` is, or resolves to, a protected memory.
+    /// [`Error::ReadOnly`] or [`Error::MaybeReadOnly`] when `path` is, or
+    /// resolves to, a closed memory.
     pub(crate) fn ensure_writable(&self, path: &Path) -> Result<()> {
-        match self.of(path) {
-            Some(id) => Err(Error::ReadOnly { id: id.to_owned() }),
+        self.of(path).map_or(Ok(()), |c| Err(c.refusal()))
+    }
+
+    /// Refuse a verb naming `id` when a memory of that id cannot be read: the
+    /// index does not hold it, so the verb would otherwise answer that no such
+    /// note exists.
+    ///
+    /// # Errors
+    /// [`Error::MaybeReadOnly`] for such a memory.
+    pub(crate) fn ensure_id_readable(&self, id: &str) -> Result<()> {
+        match self
+            .by_path
+            .values()
+            .find(|c| c.id == id && c.why == Why::Unknown)
+        {
+            Some(c) => Err(c.refusal()),
             None => Ok(()),
         }
     }

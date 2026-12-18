@@ -511,9 +511,11 @@ pub fn set(
     clear: bool,
 ) -> Result<Outcome> {
     let index = ctx.index()?;
+    let protected = Protected::load(ctx.root)?;
+    protected.ensure_id_readable(note)?;
     let subject = note_of(&index, note)?;
     let kind = subject.kind;
-    Protected::load(ctx.root)?.ensure_writable(&subject.path)?;
+    protected.ensure_writable(&subject.path)?;
 
     if field == "id" {
         return Err(Error::IdIsNotAField);
@@ -904,9 +906,10 @@ fn matching_backtick_run(line: &str, from: usize, open_len: usize) -> Option<(us
 /// or the move itself fails, nothing is left moved.
 pub fn rename(ctx: Ctx<'_>, note: &str, title: &str) -> Result<Outcome> {
     let index = ctx.index()?;
+    let protected = Protected::load(ctx.root)?;
+    protected.ensure_id_readable(note)?;
     let subject = note_of(&index, note)?;
     let kind = subject.kind;
-    let protected = Protected::load(ctx.root)?;
     protected.ensure_writable(&subject.path)?;
     let mut doc = writable(subject)?;
 
@@ -997,8 +1000,9 @@ pub fn rename(ctx: Ctx<'_>, note: &str, title: &str) -> Result<Outcome> {
 /// exists, and a cross-folder id collision.
 pub fn rename_preview(ctx: Ctx<'_>, note: &str, title: &str) -> Result<Outcome> {
     let index = ctx.index()?;
-    let subject = note_of(&index, note)?;
     let protected = Protected::load(ctx.root)?;
+    protected.ensure_id_readable(note)?;
+    let subject = note_of(&index, note)?;
     protected.ensure_writable(&subject.path)?;
     let mut doc = writable(subject)?;
 
@@ -1071,7 +1075,7 @@ impl Inbound {
         match self.planned.iter().find_map(|(p, _)| protected.of(p)) {
             Some(memory) => Err(Error::RenameWouldRewriteReadOnly {
                 note: note.to_owned(),
-                memory: memory.to_owned(),
+                memory: memory.id.clone(),
             }),
             None => Ok(()),
         }
@@ -1199,8 +1203,10 @@ fn body_mentions(root: &Path, id: &str, reason: &str) -> Result<Vec<String>> {
 /// advisory only — bodies are not rewritten.
 pub fn delete(ctx: Ctx<'_>, note: &str) -> Result<Outcome> {
     let index = ctx.index()?;
+    let protected = Protected::load(ctx.root)?;
+    protected.ensure_id_readable(note)?;
     let subject = note_of(&index, note)?;
-    Protected::load(ctx.root)?.ensure_writable(&subject.path)?;
+    protected.ensure_writable(&subject.path)?;
     if subject.kind == Kind::Project {
         let spokes: Vec<String> = index.spokes_of(note).iter().map(|n| n.id.clone()).collect();
         if !spokes.is_empty() {
