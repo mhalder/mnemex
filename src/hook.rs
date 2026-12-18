@@ -13,10 +13,25 @@
 //! not reported until the next `mnemex check`. Two things close that, and both
 //! belong outside the binary: the skill denies shell writes into the vault, and
 //! the Pi extension sweeps with `check` at the end of every turn.
+//!
+//! **The pre-write check** (`mnemex hook --pre`, [`pre_respond`]) reads the
+//! same payload before the write lands, and also exits 0: it prints nothing to
+//! allow the write, or `{"decision":"block","reason":"..."}` to refuse it. It
+//! refuses a write whose entry path (the parent resolved through symlinks, the
+//! final component not) or fully resolved target is a read-only memory (see
+//! [`crate::read_only`]), a memory that cannot be read or parsed, or anything
+//! under the vault's `.git/`; the vault root is resolved too. Since a protected
+//! memory refuses every write, an edit that would clear `read-only` is refused
+//! with the rest. A file that does not exist yet, and a path neither inside the
+//! vault nor resolving into it, are allowed. It guards the editing tools only:
+//! a shell write, or a hard link outside the vault, is the extension's to
+//! refuse.
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use crate::check::{self, Env};
+use crate::kind::Kind;
+use crate::read_only;
 use crate::report::{self, Summary};
 use crate::vault;
 
@@ -119,4 +134,129 @@ pub fn respond_at(payload: &str, root: &Path, env: Env<'_>) -> (Option<String>, 
         }
     };
     (envelope(&diagnostics), Vec::new())
+}
+
+// --- the pre-write check ----------------------------------------------------
+
+/// How many symlinks [`target`] follows before giving up on a cycle, as the
+/// kernel's own `ELOOP` limit does.
+const MAX_LINKS: usize = 40;
+
+/// What `mnemex hook --pre` prints, if anything, for a write about to happen,
+/// judged against the one vault (see [`vault::root`]).
+///
+/// Nothing allows the write; a block envelope refuses it. No configured vault
+/// allows every write.
+#[must_use]
+pub fn pre_respond(payload: &str) -> Option<String> {
+    pre_respond_at(payload, &vault::root().ok()?)
+}
+
+/// [`pre_respond`], against a caller-supplied root, so tests can drive it
+/// without mutating the process environment.
+///
+/// A payload that names no path has no write to judge, and is allowed.
+#[doc(hidden)]
+#[must_use]
+pub fn pre_respond_at(payload: &str, root: &Path) -> Option<String> {
+    let path = PathBuf::from(written_path(payload).ok()?);
+    let reason = pre_reason(&path, root)?;
+    Some(serde_json::json!({ "decision": "block", "reason": reason }).to_string())
+}
+
+/// Why a write to `path` is refused, if it is: its entry path (the parent
+/// resolved, the final component not) or its fully resolved target is a
+/// protected memory, a memory whose protection cannot be read, or lies under
+/// the vault's `.git/`.
+fn pre_reason(path: &Path, root: &Path) -> Option<String> {
+    let root = resolve(root, true);
+    let git = root.join(".git");
+    // A `.git` that is a link to the git directory guards its target too.
+    let git_target = resolve(&git, true);
+    let memories = resolve(&root.join(Kind::Memory.folder()), true);
+    let entry = resolve(path, false);
+    let target = target(&entry);
+    [entry, target].iter().find_map(|candidate| {
+        if candidate.starts_with(&git) || candidate.starts_with(&git_target) {
+            return Some(format!(
+                "`{}` is inside the vault's `.git/`: only the owner changes it, through git",
+                candidate.display()
+            ));
+        }
+        memory_reason(candidate, &memories)
+    })
+}
+
+/// Why `path` is a memory no editing tool may write, if it is one: a file
+/// directly inside the vault's memories folder, named `*.md`, that is
+/// protected or whose protection cannot be read. A file that is not there is
+/// allowed: it protects nothing yet.
+fn memory_reason(path: &Path, memories: &Path) -> Option<String> {
+    if path.parent() != Some(memories) || path.extension().is_none_or(|e| e != "md") {
+        return None;
+    }
+    let id = path.file_stem()?.to_string_lossy();
+    let unknown = |how: &str, why: String| {
+        Some(format!(
+            "`{id}` is a memory whose frontmatter cannot be {how} ({why}), so it may be read-only: only the owner can change it, in an editor"
+        ))
+    };
+    let src = match std::fs::read_to_string(path) {
+        Ok(src) => src,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(e) => return unknown("read", e.to_string()),
+    };
+    match crate::frontmatter::parse(&src) {
+        Err(e) => unknown("parsed", e.message),
+        Ok(doc) if read_only::is_protected(Kind::Memory, &doc) => Some(format!(
+            "`{id}` is a read-only memory: only the owner can change it, by clearing `read-only` in an editor; read and cite it, never edit, move or delete it"
+        )),
+        Ok(_) => None,
+    }
+}
+
+/// `path` made absolute, with every directory component resolved through
+/// symlinks, and the final one too when `last` is set.
+///
+/// A component that does not exist stays as written, and so does everything
+/// after it, since nothing below a missing directory can be a link; a `..`
+/// after it still climbs, because what it climbs from is canonical.
+fn resolve(path: &Path, last: bool) -> PathBuf {
+    let absolute =
+        std::env::current_dir().map_or_else(|_| path.to_path_buf(), |cwd| cwd.join(path));
+    let components: Vec<Component<'_>> = absolute.components().collect();
+    let mut out = PathBuf::new();
+    for (i, component) in components.iter().enumerate() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            Component::Normal(name) => {
+                out.push(name);
+                if (last || i + 1 < components.len())
+                    && let Ok(canonical) = std::fs::canonicalize(&out)
+                {
+                    out = canonical;
+                }
+            }
+            Component::Prefix(_) | Component::RootDir => out.push(component.as_os_str()),
+        }
+    }
+    out
+}
+
+/// Where a write to the entry path `entry` lands: every symlink followed,
+/// dangling ones included, since a write through a dangling link creates its
+/// target.
+fn target(entry: &Path) -> PathBuf {
+    let mut current = entry.to_path_buf();
+    for _ in 0..MAX_LINKS {
+        let Ok(link) = std::fs::read_link(&current) else {
+            return current;
+        };
+        let base = current.parent().map(Path::to_path_buf).unwrap_or_default();
+        current = resolve(&base.join(link), false);
+    }
+    current
 }

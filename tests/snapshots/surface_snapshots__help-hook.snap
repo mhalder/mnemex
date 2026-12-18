@@ -4,7 +4,8 @@ expression: "help(&[verb])"
 ---
 Read a Pi tool-event payload on stdin and report on the write
 
-Usage: mnemex hook
+Usage: mnemex hook [OPTIONS]
 
 Options:
+      --pre   Judge the write before it happens: refuse a read-only memory or the vault's `.git/`
   -h, --help  Print help
