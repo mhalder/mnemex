@@ -19,13 +19,17 @@ use crate::spec::READ_ONLY;
 use crate::vault;
 
 /// Whether a note of `kind` with frontmatter `doc` is a protected memory.
+///
+/// A `read-only` stated more than once is protected whatever its values: the
+/// parser keeps only the last, so a `false` after a `true` must not unlock it.
 #[must_use]
 pub fn is_protected(kind: Kind, doc: &Document) -> bool {
     kind == Kind::Memory
-        && doc
-            .get(READ_ONLY)
-            .and_then(|f| f.value.as_scalar())
-            .is_some_and(|v| v == "true")
+        && (doc.duplicates.iter().any(|(key, _)| key == READ_ONLY)
+            || doc
+                .get(READ_ONLY)
+                .and_then(|f| f.value.as_scalar())
+                .is_some_and(|v| v == "true"))
 }
 
 /// `path` with `..` and symlinks resolved, or as given when it cannot be.
