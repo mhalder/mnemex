@@ -126,7 +126,12 @@ pub enum Command {
         json: bool,
     },
     /// Read a Pi tool-event payload on stdin and report on the write.
-    Hook,
+    Hook {
+        /// Judge the write before it happens: refuse a read-only memory or
+        /// the vault's `.git/`.
+        #[arg(long)]
+        pre: bool,
+    },
     /// List every note, including one whose frontmatter does not parse.
     List {
         /// Restrict to one kind.

@@ -135,7 +135,7 @@ fn run(command: &Command) -> Result<u8, Error> {
             });
             Ok(OK)
         }
-        Command::Hook => Ok(hook_command()),
+        Command::Hook { pre } => Ok(hook_command(*pre)),
         Command::Check { path, json } => check_command(path.as_deref(), *json),
         Command::Resolve { id, json } => Ok(resolve_command(&existing_vault()?, id, *json)),
         Command::List {
@@ -289,7 +289,10 @@ fn outcome_of(ctx: Ctx<'_>, command: &Command) -> Result<authoring::Outcome, Err
 /// on. The one exception is a vault whose schema this binary does not
 /// support, which exits 2, as every verb does: rules it does not know would
 /// misjudge the write.
-fn hook_command() -> u8 {
+///
+/// With `pre`, the write has not happened yet: the hook prints a block
+/// envelope to refuse it, or nothing to allow it.
+fn hook_command(pre: bool) -> u8 {
     // Drain stdin before anything can return, so the writer never meets a
     // closed pipe, and judge the vault before the payload: an unsupported
     // vault is refused whatever the payload holds.
@@ -304,6 +307,13 @@ fn hook_command() -> u8 {
     let Some(payload) = read.ok().and_then(|_| String::from_utf8(raw).ok()) else {
         return OK;
     };
+    if pre {
+        if let Some(out) = hook::pre_respond(&payload) {
+            print(&out);
+            print("\n");
+        }
+        return OK;
+    }
     let home = home();
     // A broken config must not fail the write: the hook checks without the
     // list, so a listed project's `MX403` shows, and says why in a note.
