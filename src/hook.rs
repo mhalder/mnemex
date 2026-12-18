@@ -175,26 +175,33 @@ pub fn pre_respond_at(payload: &str, root: &Path) -> Option<String> {
 /// the verbs use (see [`read_only`]), so the two never disagree about which
 /// files a protected memory backs.
 fn pre_reason(path: &Path, root: &Path) -> Option<String> {
+    let lexical_root = lexical(root);
     let root = resolve(root, true);
-    let git = root.join(".git");
-    // A `.git` that is a link to the git directory guards its target too.
-    let git_target = resolve(&git, true);
-    let memories = resolve(&root.join(Kind::Memory.folder()), true);
+    // `.git` and the memories folder as spelled, as resolved, and — for a
+    // `.git` that is a link to the git directory — at its target.
+    let git = [
+        lexical_root.join(".git"),
+        root.join(".git"),
+        resolve(&root.join(".git"), true),
+    ];
+    let folder = Kind::Memory.folder();
+    let memories = [lexical_root.join(folder), resolve(&root.join(folder), true)];
     // A governed folder that cannot be read leaves only the direct checks.
     let protected = read_only::Protected::load(&root).unwrap_or_default();
-    chain(path).into_iter().find_map(|hop| {
+    chain(path).into_iter().find_map(|(spelled, hop)| {
         let canonical = std::fs::canonicalize(&hop).ok();
-        let forms = std::iter::once(hop).chain(canonical.clone());
+        let forms = [Some(spelled), Some(hop), canonical.clone()];
         forms
             .into_iter()
+            .flatten()
             .find_map(|form| {
-                if form.starts_with(&git) || form.starts_with(&git_target) {
+                if git.iter().any(|g| form.starts_with(g)) {
                     return Some(format!(
                         "`{}` is inside the vault's `.git/`: only the owner changes it, through git",
                         form.display()
                     ));
                 }
-                memory_reason(&form, &memories)
+                memories.iter().find_map(|m| memory_reason(&form, m))
             })
             .or_else(|| canonical.and_then(|c| protected.of(&c).map(closed_reason)))
     })
@@ -280,18 +287,46 @@ fn resolve(path: &Path, last: bool) -> PathBuf {
     out
 }
 
-/// Every path a write to `path` passes through: its entry path, then each
+/// Every path a write to `path` passes through, each as spelled (see
+/// [`lexical`]) and with its directories resolved: its entry path, then each
 /// symlink hop to the final target, dangling ones included, since a write
 /// through a dangling link creates its target.
-fn chain(path: &Path) -> Vec<PathBuf> {
-    let mut hops = vec![resolve(path, false)];
+///
+/// The spelled form is judged too because resolving a directory can carry a
+/// path out of where it was written: a `.git/hooks` that links outside `.git`
+/// still runs as the vault's hooks.
+fn chain(path: &Path) -> Vec<(PathBuf, PathBuf)> {
+    let mut hops = vec![(lexical(path), resolve(path, false))];
     for _ in 0..MAX_LINKS {
-        let current = hops.last().expect("the entry path");
+        let (_, current) = hops.last().expect("the entry path");
         let Ok(link) = std::fs::read_link(current) else {
             break;
         };
         let base = current.parent().map(Path::to_path_buf).unwrap_or_default();
-        hops.push(resolve(&base.join(link), false));
+        let next = base.join(link);
+        hops.push((lexical(&next), resolve(&next, false)));
     }
     hops
+}
+
+/// `path` made absolute with `.` dropped and `..` climbing lexically, no
+/// symlink resolved.
+///
+/// A lexical `..` after a symlinked directory names a different place than the
+/// filesystem does; that form is only ever judged beside the resolved ones, so
+/// the difference can add a block, never remove one.
+fn lexical(path: &Path) -> PathBuf {
+    let absolute =
+        std::env::current_dir().map_or_else(|_| path.to_path_buf(), |cwd| cwd.join(path));
+    let mut out = PathBuf::new();
+    for component in absolute.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
 }
