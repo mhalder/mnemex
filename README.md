@@ -203,7 +203,9 @@ Agents should not invoke it by hand.
 A memory whose `read-only` is `true` is protected: it stays readable and
 searchable, but no authoring verb writes, renames or deletes it, and a rename
 of another note whose link rewrite would change it is refused too, all with
-exit `2` before anything is written. `mnemex set <memory> read-only true`
+exit `2` before anything is written. A memory whose frontmatter cannot be
+read or parsed, or states `read-only` twice, is treated the same way until
+the owner repairs it. `mnemex set <memory> read-only true`
 protects a memory; no verb clears the flag, which only a human does, in an
 editor. Before each write through an editing tool, the extension pipes the same
 payload to `mnemex hook --pre`, which prints nothing to allow the write and
