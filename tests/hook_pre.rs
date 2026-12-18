@@ -235,6 +235,67 @@ mod symlinks {
     }
 
     #[test]
+    fn a_protected_memory_backed_by_another_vault_file_is_blocked_there() {
+        let (v, _) = vault();
+        let kept = v.raw("archive", "kept.md", &locked_text());
+        symlink(
+            "../archive/kept.md",
+            v.root().join("memories/202609081105-linked.md"),
+        )
+        .expect("symlink");
+        assert_eq!(
+            reason(v.root(), &kept),
+            Some(protected_reason("202609081105-linked"))
+        );
+    }
+
+    #[test]
+    fn a_memory_backed_by_an_unparseable_vault_file_is_blocked_there() {
+        let (v, _) = vault();
+        let broken = v.raw(
+            "archive",
+            "broken.md",
+            "---\nread-only: true\nt: a: b\n---\n",
+        );
+        symlink(
+            "../archive/broken.md",
+            v.root().join("memories/202609081107-broken.md"),
+        )
+        .expect("symlink");
+        assert_eq!(
+            reason(v.root(), &broken),
+            Some(
+                "`202609081107-broken` is a memory whose frontmatter cannot be read, so it may be read-only: only the owner can change it, in an editor"
+                    .to_owned()
+            )
+        );
+    }
+
+    #[test]
+    fn every_hop_of_a_link_chain_is_judged() {
+        let (v, _) = vault();
+        let outside = tempfile::tempdir().expect("tempdir");
+        let ext = outside.path().join("ext.md");
+        std::fs::write(&ext, locked_text()).expect("write");
+        symlink(&ext, v.root().join("memories/202609081106-extlink.md")).expect("symlink");
+        let alias = v.root().join("plans/202609070818-alias.md");
+        symlink("../memories/202609081106-extlink.md", &alias).expect("symlink");
+        assert_eq!(
+            reason(v.root(), &alias),
+            Some(protected_reason("202609081106-extlink"))
+        );
+
+        let script = outside.path().join("hook.sh");
+        std::fs::write(&script, "#!/bin/sh\n").expect("write");
+        v.dir(".git/hooks");
+        symlink(&script, v.root().join(".git/hooks/pre-commit")).expect("symlink");
+        let hop = v.root().join("plans/hop.md");
+        symlink("../.git/hooks/pre-commit", &hop).expect("symlink");
+        let r = reason(v.root(), &hop).expect("a hop through .git/ is blocked");
+        assert!(r.contains("is inside the vault's `.git/`"), "{r}");
+    }
+
+    #[test]
     fn a_link_cycle_is_not_followed_forever() {
         let (v, _) = vault();
         let a = v.root().join("plans/a.md");
@@ -356,4 +417,30 @@ fn a_memory_stating_read_only_twice_is_blocked() {
         reason(v.root(), &p),
         Some(protected_reason("202609081106-twice"))
     );
+}
+
+#[test]
+fn a_memory_named_with_an_upper_case_extension_is_still_a_memory() {
+    let (v, _) = vault();
+    let p = v.root().join("memories/202609081108-shout.MD");
+    std::fs::write(&p, locked_text()).expect("write");
+    assert_eq!(
+        reason(v.root(), &p),
+        Some(protected_reason("202609081108-shout"))
+    );
+}
+
+/// On a case-insensitive filesystem a case-folded spelling opens the same
+/// file, so it is judged by the on-disk spelling.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_case_folded_path_is_judged_by_its_on_disk_spelling() {
+    let (v, _) = vault();
+    v.raw(".git", "config", "[core]\n");
+    let folded = v
+        .root()
+        .join(format!("MEMORIES/{}.MD", LOCKED.to_uppercase()));
+    assert_eq!(reason(v.root(), &folded), Some(protected_reason(LOCKED)));
+    assert!(reason(v.root(), &v.root().join(".GIT/config")).is_some());
+    assert!(reason(v.root(), &v.root().join(".GIT")).is_some());
 }
