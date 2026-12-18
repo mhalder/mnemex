@@ -187,6 +187,24 @@ pub enum Error {
     /// twice. Every writing verb refuses to rewrite it rather than destroy data.
     #[error("{0} has frontmatter this tool cannot rewrite without losing it")]
     Unrenderable(PathBuf),
+    /// A verb that would write, move or remove a read-only memory.
+    #[error(
+        "`{id}` is a read-only memory: no `mnemex` verb writes, moves or deletes it, and only a human can clear `read-only`, in an editor"
+    )]
+    ReadOnly {
+        /// The protected memory.
+        id: String,
+    },
+    /// A rename whose link rewrite would change a read-only memory.
+    #[error(
+        "renaming `{note}` would rewrite its link in `{memory}`, a read-only memory: no `mnemex` verb writes it, and only a human can clear `read-only`, in an editor"
+    )]
+    RenameWouldRewriteReadOnly {
+        /// The note being renamed.
+        note: String,
+        /// The protected memory that links it.
+        memory: String,
+    },
     /// A project that spokes still name.
     #[error("{}", orphaned(.id, .spokes))]
     DeleteWouldOrphan {

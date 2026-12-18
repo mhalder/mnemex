@@ -26,6 +26,7 @@ pub mod markdown;
 pub mod obsidian;
 pub mod path;
 pub mod query;
+pub mod read_only;
 pub mod refs;
 pub mod report;
 pub mod scaffold;

@@ -6,6 +6,9 @@
 //! report. The verbs succeed even when the note they wrote still trips a rule:
 //! the verb worked, and a deliberately blank required field is guidance, not
 //! failure.
+//!
+//! No verb writes, moves or removes a read-only memory (see
+//! [`crate::read_only`]); the refusal comes before anything is written.
 
 use core::fmt::Write as _;
 use std::collections::BTreeMap;
@@ -22,6 +25,7 @@ use crate::kind::Kind;
 use crate::links;
 use crate::markdown::{self, Fences};
 use crate::path;
+use crate::read_only::Protected;
 use crate::scaffold;
 use crate::spec::{BOOLEANS, Default_, Shape};
 
@@ -404,7 +408,8 @@ pub fn new(ctx: Ctx<'_>, kind: Kind, title: &str, args: NewArgs<'_>) -> Result<O
 ///
 /// # Errors
 /// Refuses the same flag problems [`new`] does, plus a source that cannot be
-/// read or has nothing to slugify into an id.
+/// read or has nothing to slugify into an id, and a stray it would move that
+/// is a read-only memory.
 pub fn adopt(ctx: Ctx<'_>, kind: Kind, source: &Path, args: NewArgs<'_>) -> Result<Outcome> {
     validate_new_args(kind, args)?;
     let refs = if args.refs.is_empty() {
@@ -439,6 +444,10 @@ pub fn adopt(ctx: Ctx<'_>, kind: Kind, source: &Path, args: NewArgs<'_>) -> Resu
 
     let stray =
         crate::vault::governed_file(ctx.root, source).is_some_and(|f| !id::is_valid(&f.stem));
+    // A stray is moved, so a protected one would be removed.
+    if stray {
+        Protected::load(ctx.root)?.ensure_writable(source)?;
+    }
 
     let mut notes = vec![];
     let mut doc = fields_for(
@@ -504,6 +513,7 @@ pub fn set(
     let index = ctx.index()?;
     let subject = note_of(&index, note)?;
     let kind = subject.kind;
+    Protected::load(ctx.root)?.ensure_writable(&subject.path)?;
 
     if field == "id" {
         return Err(Error::IdIsNotAField);
@@ -889,12 +899,15 @@ fn matching_backtick_run(line: &str, from: usize, open_len: usize) -> Option<(us
 /// be rewritten safely.
 ///
 /// # Errors
-/// Refuses a new path that exists. The operation is atomic in effect: if any
-/// rewrite or the move itself fails, nothing is left moved.
+/// Refuses a new path that exists, a read-only memory, and a rename whose link
+/// rewrite would change one. The operation is atomic in effect: if any rewrite
+/// or the move itself fails, nothing is left moved.
 pub fn rename(ctx: Ctx<'_>, note: &str, title: &str) -> Result<Outcome> {
     let index = ctx.index()?;
     let subject = note_of(&index, note)?;
     let kind = subject.kind;
+    let protected = Protected::load(ctx.root)?;
+    protected.ensure_writable(&subject.path)?;
     let mut doc = writable(subject)?;
 
     let slug = slug_of(title)?;
@@ -924,6 +937,7 @@ pub fn rename(ctx: Ctx<'_>, note: &str, title: &str) -> Result<Outcome> {
     } else {
         plan_rewrites(ctx.root, &index, note, &new_id, kind, &subject.path)?
     };
+    inbound.ensure_writable(&protected, note)?;
 
     let mut written: Vec<(PathBuf, String)> = vec![];
     let restore = |written: &[(PathBuf, String)]| {
@@ -984,6 +998,8 @@ pub fn rename(ctx: Ctx<'_>, note: &str, title: &str) -> Result<Outcome> {
 pub fn rename_preview(ctx: Ctx<'_>, note: &str, title: &str) -> Result<Outcome> {
     let index = ctx.index()?;
     let subject = note_of(&index, note)?;
+    let protected = Protected::load(ctx.root)?;
+    protected.ensure_writable(&subject.path)?;
     let mut doc = writable(subject)?;
 
     let slug = slug_of(title)?;
@@ -1007,6 +1023,7 @@ pub fn rename_preview(ctx: Ctx<'_>, note: &str, title: &str) -> Result<Outcome> 
     } else {
         plan_rewrites(ctx.root, &index, note, &new_id, subject.kind, &subject.path)?
     };
+    inbound.ensure_writable(&protected, note)?;
 
     let mut notes = vec![format!("would rename {note} to {new_id}")];
     let updated = inbound.updated;
@@ -1045,6 +1062,20 @@ struct Inbound {
     /// Advice naming each file left as it is, because it cannot be rewritten
     /// safely.
     skipped: Vec<String>,
+}
+
+impl Inbound {
+    /// Refuse a rename of `note` whose planned rewrites would change a
+    /// read-only memory.
+    fn ensure_writable(&self, protected: &Protected, note: &str) -> Result<()> {
+        match self.planned.iter().find_map(|(p, _)| protected.of(p)) {
+            Some(memory) => Err(Error::RenameWouldRewriteReadOnly {
+                note: note.to_owned(),
+                memory: memory.to_owned(),
+            }),
+            None => Ok(()),
+        }
+    }
 }
 
 /// Every link that names `old`, planned as one write per file: spokes whose
@@ -1162,13 +1193,14 @@ fn body_mentions(root: &Path, id: &str, reason: &str) -> Result<Vec<String>> {
 /// Remove a note.
 ///
 /// # Errors
-/// Refuses a project that any spoke still names in `project`, listing each such
-/// id and the verb that moves it. A spoke deletes outright: nothing else names
+/// Refuses a read-only memory, and a project that any spoke still names in
+/// `project`, listing each such id and the verb that moves it. A spoke deletes outright: nothing else names
 /// it. A body elsewhere that still links the id is reported after the removal,
 /// advisory only — bodies are not rewritten.
 pub fn delete(ctx: Ctx<'_>, note: &str) -> Result<Outcome> {
     let index = ctx.index()?;
     let subject = note_of(&index, note)?;
+    Protected::load(ctx.root)?.ensure_writable(&subject.path)?;
     if subject.kind == Kind::Project {
         let spokes: Vec<String> = index.spokes_of(note).iter().map(|n| n.id.clone()).collect();
         if !spokes.is_empty() {
