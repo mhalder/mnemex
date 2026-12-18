@@ -18,9 +18,10 @@
 //! same payload before the write lands, and also exits 0: it prints nothing to
 //! allow the write, or `{"decision":"block","reason":"..."}` to refuse it. It
 //! refuses a write whose entry path (the parent resolved through symlinks, the
-//! final component not) or fully resolved target is a read-only memory (see
-//! [`crate::read_only`]), a memory that cannot be read or parsed, or anything
-//! under the vault's `.git/`; the vault root is resolved too. Since a protected
+//! final component not), any symlink hop, or final target is a read-only
+//! memory (see [`crate::read_only`]), a memory that cannot be read or parsed, a
+//! file such a memory resolves to, or anything under the vault's `.git/`; the
+//! vault root is resolved too, and each hop is judged by its on-disk spelling. Since a protected
 //! memory refuses every write, an edit that would clear `read-only` is refused
 //! with the rest. A file that does not exist yet, and a path neither inside the
 //! vault nor resolving into it, are allowed. It guards the editing tools only:
@@ -138,7 +139,7 @@ pub fn respond_at(payload: &str, root: &Path, env: Env<'_>) -> (Option<String>, 
 
 // --- the pre-write check ----------------------------------------------------
 
-/// How many symlinks [`target`] follows before giving up on a cycle, as the
+/// How many symlinks [`chain`] follows before giving up on a cycle, as the
 /// kernel's own `ELOOP` limit does.
 const MAX_LINKS: usize = 40;
 
@@ -165,26 +166,55 @@ pub fn pre_respond_at(payload: &str, root: &Path) -> Option<String> {
 }
 
 /// Why a write to `path` is refused, if it is: its entry path (the parent
-/// resolved, the final component not) or its fully resolved target is a
-/// protected memory, a memory whose protection cannot be read, or lies under
-/// the vault's `.git/`.
+/// resolved, the final component not), any link it passes through, or its
+/// final target is a closed memory or lies under the vault's `.git/`.
+///
+/// Each hop is judged as spelled and, when it exists, by its canonical path,
+/// which on a case-insensitive filesystem is the on-disk spelling. A file a
+/// governed memory resolves to is judged by the same canonical-target table
+/// the verbs use (see [`read_only`]), so the two never disagree about which
+/// files a protected memory backs.
 fn pre_reason(path: &Path, root: &Path) -> Option<String> {
     let root = resolve(root, true);
     let git = root.join(".git");
     // A `.git` that is a link to the git directory guards its target too.
     let git_target = resolve(&git, true);
     let memories = resolve(&root.join(Kind::Memory.folder()), true);
-    let entry = resolve(path, false);
-    let target = target(&entry);
-    [entry, target].iter().find_map(|candidate| {
-        if candidate.starts_with(&git) || candidate.starts_with(&git_target) {
-            return Some(format!(
-                "`{}` is inside the vault's `.git/`: only the owner changes it, through git",
-                candidate.display()
-            ));
-        }
-        memory_reason(candidate, &memories)
+    // A governed folder that cannot be read leaves only the direct checks.
+    let protected = read_only::Protected::load(&root).unwrap_or_default();
+    chain(path).into_iter().find_map(|hop| {
+        let canonical = std::fs::canonicalize(&hop).ok();
+        let forms = std::iter::once(hop).chain(canonical.clone());
+        forms
+            .into_iter()
+            .find_map(|form| {
+                if form.starts_with(&git) || form.starts_with(&git_target) {
+                    return Some(format!(
+                        "`{}` is inside the vault's `.git/`: only the owner changes it, through git",
+                        form.display()
+                    ));
+                }
+                memory_reason(&form, &memories)
+            })
+            .or_else(|| canonical.and_then(|c| protected.of(&c).map(closed_reason)))
     })
+}
+
+/// The reason a block gives for a closed memory.
+fn closed_reason(closed: &read_only::Closed) -> String {
+    let id = &closed.id;
+    match closed.why {
+        read_only::Why::ReadOnly => read_only_reason(id),
+        read_only::Why::Unknown => format!(
+            "`{id}` is a memory whose frontmatter cannot be read, so it may be read-only: only the owner can change it, in an editor"
+        ),
+    }
+}
+
+fn read_only_reason(id: &str) -> String {
+    format!(
+        "`{id}` is a read-only memory: only the owner can change it, by clearing `read-only` in an editor; read and cite it, never edit, move or delete it"
+    )
 }
 
 /// Why `path` is a memory no editing tool may write, if it is one: a file
@@ -192,7 +222,13 @@ fn pre_reason(path: &Path, root: &Path) -> Option<String> {
 /// protected or whose protection cannot be read. A file that is not there is
 /// allowed: it protects nothing yet.
 fn memory_reason(path: &Path, memories: &Path) -> Option<String> {
-    if path.parent() != Some(memories) || path.extension().is_none_or(|e| e != "md") {
+    // The extension is compared without case: on a case-insensitive
+    // filesystem `.MD` opens the same file.
+    if path.parent() != Some(memories)
+        || path
+            .extension()
+            .is_none_or(|e| !e.eq_ignore_ascii_case("md"))
+    {
         return None;
     }
     let id = path.file_stem()?.to_string_lossy();
@@ -208,9 +244,7 @@ fn memory_reason(path: &Path, memories: &Path) -> Option<String> {
     };
     match crate::frontmatter::parse(&src) {
         Err(e) => unknown("parsed", e.message),
-        Ok(doc) if read_only::is_protected(Kind::Memory, &doc) => Some(format!(
-            "`{id}` is a read-only memory: only the owner can change it, by clearing `read-only` in an editor; read and cite it, never edit, move or delete it"
-        )),
+        Ok(doc) if read_only::is_protected(Kind::Memory, &doc) => Some(read_only_reason(&id)),
         Ok(_) => None,
     }
 }
@@ -246,17 +280,18 @@ fn resolve(path: &Path, last: bool) -> PathBuf {
     out
 }
 
-/// Where a write to the entry path `entry` lands: every symlink followed,
-/// dangling ones included, since a write through a dangling link creates its
-/// target.
-fn target(entry: &Path) -> PathBuf {
-    let mut current = entry.to_path_buf();
+/// Every path a write to `path` passes through: its entry path, then each
+/// symlink hop to the final target, dangling ones included, since a write
+/// through a dangling link creates its target.
+fn chain(path: &Path) -> Vec<PathBuf> {
+    let mut hops = vec![resolve(path, false)];
     for _ in 0..MAX_LINKS {
-        let Ok(link) = std::fs::read_link(&current) else {
-            return current;
+        let current = hops.last().expect("the entry path");
+        let Ok(link) = std::fs::read_link(current) else {
+            break;
         };
         let base = current.parent().map(Path::to_path_buf).unwrap_or_default();
-        current = resolve(&base.join(link), false);
+        hops.push(resolve(&base.join(link), false));
     }
-    current
+    hops
 }
