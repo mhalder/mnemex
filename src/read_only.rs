@@ -143,3 +143,17 @@ impl Protected {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Through the binary a missing memory is reachable only by a race (deleted
+    // between the governed walk and the read), so the not-found arm is pinned
+    // here: a file that is not there is open, not possibly read-only.
+    #[test]
+    fn a_memory_that_is_not_there_is_not_closed() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        assert_eq!(why_closed(&dir.path().join("202609081100-gone.md")), None);
+    }
+}
