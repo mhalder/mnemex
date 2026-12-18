@@ -389,3 +389,43 @@ fn render_is_idempotent_and_keeps_body_bytes() {
     assert_eq!(once, twice);
     assert!(once.ends_with("\n# T\n\nbody\r\nwith crlf\n"));
 }
+
+// --- booleans ---------------------------------------------------------------
+
+#[test]
+fn a_boolean_field_is_emitted_as_the_plain_scalar() {
+    for value in ["true", "false"] {
+        let mut d = doc("---\nproject: \"[[202609061846-p]]\"\n---\n\n# m\n");
+        d.set("read-only", Value::Scalar(value.to_owned()));
+        let out = d.render(Kind::Memory);
+        assert_eq!(
+            out,
+            format!("---\nproject: \"[[202609061846-p]]\"\nread-only: {value}\n---\n\n# m\n")
+        );
+        assert_eq!(
+            parse(&out)
+                .expect("parses")
+                .get("read-only")
+                .map(|f| f.value.clone()),
+            Some(Value::Scalar(value.to_owned()))
+        );
+    }
+}
+
+#[test]
+fn only_a_boolean_field_drops_the_quotes_true_needs_elsewhere() {
+    // Anything but `true` or `false` keeps the quoting any scalar gets.
+    let mut d = doc("---\n---\n");
+    d.set("read-only", Value::Scalar("007".to_owned()));
+    assert!(
+        d.render(Kind::Memory).contains("read-only: \"007\"\n"),
+        "{}",
+        d.render(Kind::Memory)
+    );
+    // A kind without the field quotes `true` as the text it is.
+    let mut d = doc("---\n---\n");
+    d.set("read-only", Value::Scalar("true".to_owned()));
+    assert!(d.render(Kind::Plan).contains("read-only: \"true\"\n"));
+    d.set("tags", Value::List(vec!["true".to_owned()]));
+    assert!(d.render(Kind::Memory).contains("  - \"true\"\n"));
+}

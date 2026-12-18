@@ -75,6 +75,7 @@ fn set_covers_every_settable_field_of_every_kind() {
                 Shape::UrlList => vec!["https://github.com/owner/name/pull/42".to_owned()],
                 Shape::Remote => vec!["git@github.com:owner/mnemex.git".to_owned()],
                 Shape::Text => vec!["a value".to_owned()],
+                Shape::Bool => vec!["true".to_owned()],
             };
             let out = authoring::set(ctx(&v, "202609081102"), id, field.name, &values, false)
                 .unwrap_or_else(|e| panic!("{}.{}: {e}", kind.name(), field.name));

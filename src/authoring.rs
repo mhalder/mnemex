@@ -23,7 +23,7 @@ use crate::links;
 use crate::markdown::{self, Fences};
 use crate::path;
 use crate::scaffold;
-use crate::spec::{Default_, Shape};
+use crate::spec::{BOOLEANS, Default_, Shape};
 
 /// What a verb did, and what the tool has to say about the note afterwards.
 #[derive(Clone, Debug)]
@@ -561,6 +561,16 @@ pub fn set(
                     }
                     Shape::Remote => canonical_remote(value)?,
                     Shape::Text if spec.name == "path" => path::stored(value, ctx.home),
+                    Shape::Bool => {
+                        if !BOOLEANS.contains(&value.as_str()) {
+                            return Err(Error::OffEnum {
+                                found: value.clone(),
+                                field: spec.name,
+                                values: BOOLEANS,
+                            });
+                        }
+                        value.clone()
+                    }
                     Shape::Text => value.clone(),
                     Shape::TextList | Shape::UrlList => unreachable!(),
                 };

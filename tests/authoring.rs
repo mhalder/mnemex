@@ -464,6 +464,67 @@ fn set_refuses_clearing_a_required_field_and_setting_id() {
 // --- rename -----------------------------------------------------------------
 
 #[test]
+fn set_read_only_writes_the_plain_boolean() {
+    let v = Vault::new();
+    project(&v, "202609061846-p");
+    let m = v.note(
+        "memories",
+        "202609081100-m",
+        "project: \"[[202609061846-p]]\"\n",
+    );
+    for value in ["false", "true"] {
+        let out = authoring::set(
+            ctx(&v, None),
+            "202609081100-m",
+            "read-only",
+            &[value.to_owned()],
+            false,
+        )
+        .expect("set");
+        assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
+        let src = std::fs::read_to_string(&m).expect("read");
+        assert!(src.contains(&format!("\nread-only: {value}\n")), "{src}");
+    }
+}
+
+#[test]
+fn set_read_only_refuses_anything_but_true_or_false() {
+    let v = Vault::new();
+    project(&v, "202609061846-p");
+    v.note(
+        "memories",
+        "202609081100-m",
+        "project: \"[[202609061846-p]]\"\n",
+    );
+    for value in ["yes", "True", "1"] {
+        let e = authoring::set(
+            ctx(&v, None),
+            "202609081100-m",
+            "read-only",
+            &[value.to_owned()],
+            false,
+        )
+        .expect_err("refused");
+        assert_eq!(
+            e.to_string(),
+            format!("`{value}` is not a `read-only`; choose one of `true`, `false`")
+        );
+    }
+    let e = authoring::set(
+        ctx(&v, None),
+        "202609061846-p",
+        "read-only",
+        &["true".to_owned()],
+        false,
+    )
+    .expect_err("only a memory has it");
+    assert!(
+        e.to_string().starts_with("a `project` has no `read-only`"),
+        "{e}"
+    );
+}
+
+#[test]
 fn rename_keeps_the_timestamp_and_rewrites_spokes() {
     let v = Vault::new();
     v.note("projects", "202609061846-pr", "status: active\n");

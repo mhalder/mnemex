@@ -23,6 +23,7 @@ memory (memories/)
   project       required  wiki-link to project
   tags          optional  text list
   refs          optional  url list
+  read-only     optional  boolean
   body:
     ## Summary
 

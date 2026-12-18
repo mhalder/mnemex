@@ -17,6 +17,7 @@ use saphyr::{MarkedYaml, Scalar, ScalarStyle, YamlData, YamlLoader};
 use saphyr_parser::{Event, Parser, Span, SpannedEventReceiver};
 
 use crate::kind::Kind;
+use crate::spec::{BOOLEANS, Shape};
 
 /// A one-based `(line, column)` in whole-file coordinates.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -179,12 +180,12 @@ impl Document {
         let spec = kind.spec();
         for f in spec.fields {
             if let Some(field) = self.get(f.name) {
-                emit(&mut out, field);
+                emit(&mut out, field, f.shape);
             }
         }
         for field in &self.fields {
             if spec.field(&field.key).is_none() {
-                emit(&mut out, field);
+                emit(&mut out, field, Shape::Text);
             }
         }
         out.push_str("---\n");
@@ -193,13 +194,20 @@ impl Document {
     }
 }
 
-/// Emit one field.
-fn emit(out: &mut String, field: &Field) {
+/// Emit one field, a known one by the shape the schema gives it.
+fn emit(out: &mut String, field: &Field, shape: Shape) {
     let key = quote(&field.key);
     match &field.value {
         Value::Scalar(s) if s.is_empty() => {
             out.push_str(&key);
             out.push_str(":\n");
+        }
+        // A boolean is the YAML boolean, which quoting would turn into text.
+        Value::Scalar(s) if shape == Shape::Bool && BOOLEANS.contains(&s.as_str()) => {
+            out.push_str(&key);
+            out.push_str(": ");
+            out.push_str(s);
+            out.push('\n');
         }
         Value::Scalar(s) => {
             out.push_str(&key);

@@ -14,7 +14,7 @@ use clap_complete::engine::CompletionCandidate;
 
 use crate::kind::Kind;
 use crate::query;
-use crate::spec::Shape;
+use crate::spec::{BOOLEANS, Shape};
 use crate::vault;
 
 /// The notes of `kind`, or of every kind, whose id or title contains `typed`.
@@ -115,8 +115,9 @@ pub fn set_field(root: &Path, before: &[String], typed: &str) -> Vec<CompletionC
     with_prefix(candidates, typed)
 }
 
-/// `set`'s values, by the field already named: an enum's values, a link's
-/// notes of the kind it points at, or the tags in use.
+/// `set`'s values, by the field already named: an enum's values, `true` and
+/// `false` for a boolean, a link's notes of the kind it points at, or the tags
+/// in use.
 ///
 /// `before` is the words `set` has before the cursor, its note then its field.
 #[must_use]
@@ -133,6 +134,14 @@ pub fn set_value(root: &Path, before: &[String], typed: &str) -> Vec<CompletionC
     match (spec.shape, spec.target) {
         (Shape::Enum(values), _) => with_prefix(
             values
+                .iter()
+                .copied()
+                .map(CompletionCandidate::new)
+                .collect(),
+            typed,
+        ),
+        (Shape::Bool, _) => with_prefix(
+            BOOLEANS
                 .iter()
                 .copied()
                 .map(CompletionCandidate::new)

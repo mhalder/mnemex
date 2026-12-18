@@ -60,6 +60,11 @@ expression: "String::from_utf8_lossy(&out.stdout)"
           "name": "refs",
           "required": false,
           "shape": "url list"
+        },
+        {
+          "name": "read-only",
+          "required": false,
+          "shape": "boolean"
         }
       ]
     },
