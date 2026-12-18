@@ -296,6 +296,25 @@ mod symlinks {
     }
 
     #[test]
+    fn a_linked_directory_inside_the_git_directory_is_still_guarded() {
+        let (v, m) = vault();
+        let shared = tempfile::tempdir().expect("tempdir");
+        v.dir(".git");
+        symlink(shared.path(), v.root().join(".git/hooks")).expect("symlink");
+        for p in [
+            v.root().join(".git/hooks/pre-commit"),
+            v.root().join(".git/./hooks/new/../pre-commit"),
+        ] {
+            let r = reason(v.root(), &p).unwrap_or_else(|| panic!("{} allowed", p.display()));
+            assert!(r.contains("is inside the vault's `.git/`"), "{r}");
+        }
+        // The shared directory itself, written directly, is outside the vault.
+        assert_eq!(reason(v.root(), &shared.path().join("pre-commit")), None);
+        // The verbs' table still judges the memories as before.
+        assert_eq!(reason(v.root(), &m), Some(protected_reason(LOCKED)));
+    }
+
+    #[test]
     fn a_link_cycle_is_not_followed_forever() {
         let (v, _) = vault();
         let a = v.root().join("plans/a.md");
