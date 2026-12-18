@@ -58,7 +58,7 @@ mnemex completion <bash|zsh|fish|elvish|powershell>
 
 mnemex check [--path <file>] [--json]
 mnemex schema [--json]
-mnemex hook
+mnemex hook [--pre]
 
 mnemex resolve <id> [--json]
 mnemex list [--kind <k>] [--project <id>] [--tag <t>]... [--json]
@@ -200,6 +200,21 @@ write, unless the vault's schema is one this binary does not support (see
 below); `MNEMEX_HOOK_DEBUG` makes it say on stderr why it stayed silent.
 Agents should not invoke it by hand.
 
+A memory whose `read-only` is `true` is protected: it stays readable and
+searchable, but no authoring verb writes, renames or deletes it, and a rename
+of another note whose link rewrite would change it is refused too, all with
+exit `2` before anything is written. `mnemex set <memory> read-only true`
+protects a memory; no verb clears the flag, which only a human does, in an
+editor. Before each write through an editing tool, the extension pipes the same
+payload to `mnemex hook --pre`, which prints nothing to allow the write and
+`{ "decision": "block", "reason": "..." }` to refuse it, and exits `0` either
+way (`2` only for an unsupported vault schema). It refuses a write whose path,
+or the file the path resolves to through symlinks, is a protected memory, a
+memory that cannot be read or parsed, or anything under the vault's `.git/`.
+Since a protected memory refuses every write, an edit cannot clear the flag
+either. This guards mediated writes, not the filesystem: a shell write is the
+extension's to refuse.
+
 The hook judges a written file against the one vault: only a `.md` file
 directly inside one of that vault's governed folders is checked, so a
 repository's own `plans/` folder, or an archive inside the vault, is never
@@ -234,7 +249,8 @@ offers nothing from such a vault.
 ## One writer
 
 `mnemex` is a single-writer tool. Authoring verbs (`new`, `adopt`, `set`,
-`rename`, `delete`) write the vault; `check` and `hook` only read it. A note is
+`rename`, `delete`) write the vault, never a read-only memory; `check` and
+`hook` only read it. A note is
 written by rendering to a sibling temp file and renaming it into place, so a
 reader never sees a half-written note. A note that is a symlink is written
 through to its target, and a note keeps its file permissions across the write.
