@@ -451,6 +451,36 @@ fn read_value(node: &MarkedYaml<'_>, line_offset: usize) -> (Value, Vec<Position
     (Value::List(texts), spans)
 }
 
+/// Whether the top-level value of `key` in the note `src` is written as a
+/// plain, untagged scalar: not quoted, not a `|` or `>` block, and carrying
+/// no `!tag`. [`Value`] keeps only a scalar's text, which is the same for
+/// `true`, `"true"`, `!!str true` and a block holding `true`; a boolean field
+/// is a boolean only when written the first way.
+///
+/// A note that does not parse, or has no such key, answers `false`.
+#[must_use]
+pub fn is_plain_scalar(src: &str, key: &str) -> bool {
+    let Ok((block, _)) = split_fences(src) else {
+        return false;
+    };
+    let mut loader: YamlLoader<'_, MarkedYaml<'_>> = YamlLoader::default();
+    loader.early_parse(false);
+    if Parser::new_from_str(block).load(&mut loader, true).is_err() {
+        return false;
+    }
+    let docs = loader.into_documents();
+    let Some(YamlData::Mapping(mapping)) = docs.first().map(|d| &d.data) else {
+        return false;
+    };
+    mapping.iter().any(|(k, v)| {
+        matches!(&k.data, YamlData::Representation(text, ..) if text == key)
+            && matches!(
+                &v.data,
+                YamlData::Representation(_, ScalarStyle::Plain, None)
+            )
+    })
+}
+
 /// Parse a note into its frontmatter and its body.
 ///
 /// # Errors

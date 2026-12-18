@@ -429,3 +429,23 @@ fn only_a_boolean_field_drops_the_quotes_true_needs_elsewhere() {
     d.set("tags", Value::List(vec!["true".to_owned()]));
     assert!(d.render(Kind::Memory).contains("  - \"true\"\n"));
 }
+
+#[test]
+fn only_a_plain_untagged_scalar_is_plain() {
+    let plain = |src: &str| frontmatter::is_plain_scalar(src, "k");
+    assert!(plain("---\nk: true\n---\n"));
+    assert!(plain("---\n\"k\": false # note\n---\n"));
+    for src in [
+        "---\nk: \"true\"\n---\n",
+        "---\nk: 'true'\n---\n",
+        "---\nk: !!str true\n---\n",
+        "---\nk: |-\n  true\n---\n",
+        "---\nk:\n  - true\n---\n",
+        "---\nother: true\n---\n",
+        "---\n- k\n---\n",
+        "---\nk: [true\n---\n",
+        "no fence\n",
+    ] {
+        assert!(!plain(src), "{src:?}");
+    }
+}
