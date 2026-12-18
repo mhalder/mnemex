@@ -270,6 +270,28 @@ fn mx111_reports_a_boolean_that_is_not_true_or_false() {
 }
 
 #[test]
+fn mx111_reports_a_tagged_or_block_scalar_whose_text_is_a_boolean() {
+    for written in [
+        "|-\n  false",
+        ">-\n  true",
+        "|\n  true",
+        "!!str true",
+        "!!str false",
+        "!!bool true",
+    ] {
+        let v = Vault::new();
+        memory(&v, "202609081100-m", &format!("read-only: {written}\n"));
+        owner(&v);
+        let ds = run(&v);
+        assert_eq!(
+            ds.iter().map(|d| (d.code, d.severity)).collect::<Vec<_>>(),
+            [(Code::Mx111, Severity::Error)],
+            "{written}: {ds:?}"
+        );
+    }
+}
+
+#[test]
 fn mx111_accepts_true_and_false_and_absence() {
     for extra in [
         "read-only: true\n",

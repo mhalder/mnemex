@@ -285,18 +285,20 @@ fn enum_rule(c: &mut Collector<'_>, field: &Field, name: &str, values: &[&str]) 
 
 /// `MX111`: a boolean that is not the plain scalar `true` or `false`.
 ///
-/// A quoted `"true"` is text to YAML, and to Obsidian's checkbox, so it is a
-/// finding even though its text is right. The value keeps only its text, so
-/// whether it was quoted is read from the source at the value's position.
+/// A quoted `"true"`, a `!!str true` or a block holding `true` is text to YAML,
+/// and to Obsidian's checkbox, so each is a finding even though its text is
+/// right. The value keeps only its text, so how it was written is read from
+/// the source.
 fn bool_rule(c: &mut Collector<'_>, field: &Field, name: &str, src: &str) {
     let Some(text) = field.value.as_scalar() else {
         return;
     };
-    let quote = quote_at(src, field.value_at);
-    if quote.is_none() && crate::spec::BOOLEANS.contains(&text) {
+    if crate::spec::BOOLEANS.contains(&text) && frontmatter::is_plain_scalar(src, &field.key) {
         return;
     }
-    let q = quote.map(String::from).unwrap_or_default();
+    let q = quote_at(src, field.value_at)
+        .map(String::from)
+        .unwrap_or_default();
     c.error(
         Code::Mx111,
         Some(field.anchor()),
