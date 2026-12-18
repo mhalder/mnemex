@@ -143,13 +143,13 @@ pub fn note(index: &Index, env: Env<'_>, file: &GovernedFile) -> Vec<Diagnostic>
         }
     }
 
-    schema_rules(&mut c, index, &note);
+    schema_rules(&mut c, index, &note, &src);
     layout_rules(&mut c, index, env, &note);
 
     c.finish()
 }
 
-fn schema_rules(c: &mut Collector<'_>, index: &Index, note: &Note) {
+fn schema_rules(c: &mut Collector<'_>, index: &Index, note: &Note, src: &str) {
     for spec in note.kind.spec().fields {
         let Some(field) = note.doc.get(spec.name) else {
             if spec.required {
@@ -220,6 +220,7 @@ fn schema_rules(c: &mut Collector<'_>, index: &Index, note: &Note) {
             Shape::WikiLink => project_rule(c, index, &note.id, field),
             Shape::Remote => remote_rule(c, field, spec.name, &note.id),
             Shape::UrlList => refs_rule(c, field, &note.id),
+            Shape::Bool => bool_rule(c, field, spec.name, src),
             Shape::Text | Shape::TextList => {}
         }
     }
@@ -280,6 +281,35 @@ fn enum_rule(c: &mut Collector<'_>, field: &Field, name: &str, values: &[&str]) 
         Some(field.anchor()),
         format!("`{name}` must be one of {listed}, found `{found}`"),
     );
+}
+
+/// `MX111`: a boolean that is not the plain scalar `true` or `false`.
+///
+/// A quoted `"true"` is text to YAML, and to Obsidian's checkbox, so it is a
+/// finding even though its text is right. The value keeps only its text, so
+/// whether it was quoted is read from the source at the value's position.
+fn bool_rule(c: &mut Collector<'_>, field: &Field, name: &str, src: &str) {
+    let Some(text) = field.value.as_scalar() else {
+        return;
+    };
+    let quote = quote_at(src, field.value_at);
+    if quote.is_none() && crate::spec::BOOLEANS.contains(&text) {
+        return;
+    }
+    let q = quote.map(String::from).unwrap_or_default();
+    c.error(
+        Code::Mx111,
+        Some(field.anchor()),
+        format!("`{name}` must be the plain scalar `true` or `false`, found `{q}{text}{q}`"),
+    );
+}
+
+/// The quote character a scalar opens with at `at`, if it is quoted.
+fn quote_at(src: &str, at: Position) -> Option<char> {
+    let line = src.lines().nth(at.line.checked_sub(1)?)?;
+    line.chars()
+        .nth(at.column.checked_sub(1)?)
+        .filter(|c| matches!(c, '"' | '\''))
 }
 
 /// A remote is stored canonically, so that two spellings of one repository

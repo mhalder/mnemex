@@ -170,6 +170,7 @@ mod tests {
         let expected: BTreeMap<String, String> = [
             ("path", "text"),
             ("project", "text"),
+            ("read-only", "checkbox"),
             ("refs", "multitext"),
             ("repo", "text"),
             ("status", "text"),
@@ -192,7 +193,7 @@ mod tests {
         let root = tempfile::tempdir().expect("tempdir");
         write_types(
             root.path(),
-            r#"{"types":{"path":"text","project":"text","refs":"multitext","repo":"text","status":"text","tags":"tags"}}"#,
+            r#"{"types":{"path":"text","project":"text","read-only":"checkbox","refs":"multitext","repo":"text","status":"text","tags":"tags"}}"#,
         );
         assert!(check(root.path()).is_empty());
     }
@@ -324,7 +325,7 @@ mod tests {
         let root = tempfile::tempdir().expect("tempdir");
         write_types(
             root.path(),
-            r#"{"types":{"path":"text","project":"text","refs":"multitext","repo":"text","status":"date","tags":"checkbox"}}"#,
+            r#"{"types":{"path":"text","project":"text","read-only":"checkbox","refs":"multitext","repo":"text","status":"date","tags":"checkbox"}}"#,
         );
         let ds = check(root.path());
         assert_eq!(ds.len(), 2);

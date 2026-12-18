@@ -30,6 +30,7 @@ fn sample(shape: Shape) -> String {
         Shape::Text => "sample".to_owned(),
         Shape::WikiLink => format!("\"[[{PROJECT}]]\""),
         Shape::Remote => "github.com/owner/mnemex".to_owned(),
+        Shape::Bool => "true".to_owned(),
         Shape::TextList | Shape::UrlList => String::new(),
     }
 }

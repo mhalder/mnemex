@@ -2,6 +2,7 @@
   "types": {
     "path": "text",
     "project": "text",
+    "read-only": "checkbox",
     "refs": "multitext",
     "repo": "text",
     "status": "date",

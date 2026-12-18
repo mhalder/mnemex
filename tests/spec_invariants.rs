@@ -187,3 +187,28 @@ fn the_only_link_field_is_project_pointing_at_project() {
         ]
     );
 }
+
+#[test]
+fn read_only_is_an_optional_boolean_of_memories_only() {
+    for k in Kind::ALL {
+        let field = k.spec().field("read-only");
+        if k == Kind::Memory {
+            let f = field.expect("a memory has `read-only`");
+            assert_eq!(f.shape, Shape::Bool);
+            assert!(!f.required, "absent means false, so it is optional");
+            assert_eq!(f.default, Default_::None);
+            assert_eq!(f.target, None);
+        } else {
+            assert!(field.is_none(), "{} has `read-only`", k.name());
+        }
+    }
+}
+
+#[test]
+fn a_boolean_renders_tags_and_types_as_one() {
+    assert_eq!(Shape::Bool.rendered(), "boolean");
+    assert_eq!(Shape::Bool.tag(), "boolean");
+    assert_eq!(Shape::Bool.obsidian_type("read-only"), "checkbox");
+    assert!(!Shape::Bool.is_list());
+    assert!(!Shape::Bool.is_link());
+}

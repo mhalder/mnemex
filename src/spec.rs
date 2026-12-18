@@ -22,6 +22,8 @@ pub enum Shape {
     UrlList,
     /// A git remote, canonically `host/owner/name`.
     Remote,
+    /// The plain YAML scalar `true` or `false`.
+    Bool,
 }
 
 impl Shape {
@@ -47,6 +49,7 @@ impl Shape {
             Shape::TextList => "text list".into(),
             Shape::UrlList => "url list".into(),
             Shape::Remote => "git remote".into(),
+            Shape::Bool => "boolean".into(),
         }
     }
 
@@ -60,13 +63,15 @@ impl Shape {
             Shape::TextList => "text list",
             Shape::UrlList => "url list",
             Shape::Remote => "git remote",
+            Shape::Bool => "boolean",
         }
     }
 
     /// The Obsidian property type for a field named `field` of this shape.
     ///
     /// Obsidian has no enum, link, or URL type, so those collapse to `text`;
-    /// every list is `multitext` except `tags`, which Obsidian renders as tags.
+    /// every list is `multitext` except `tags`, which Obsidian renders as tags;
+    /// a boolean is a `checkbox`.
     #[must_use]
     pub fn obsidian_type(self, field: &str) -> &'static str {
         match self {
@@ -78,10 +83,19 @@ impl Shape {
                 }
             }
             Shape::UrlList => "multitext",
+            Shape::Bool => "checkbox",
             Shape::Text | Shape::WikiLink | Shape::Remote | Shape::Enum(_) => "text",
         }
     }
 }
+
+/// The two values a [`Shape::Bool`] field holds, each written as the plain
+/// YAML scalar. An absent field is `false`.
+pub const BOOLEANS: &[&str] = &["true", "false"];
+
+/// The memory field that protects a memory from every `mnemex` verb and the
+/// pre-write hook when it is `true`.
+pub const READ_ONLY: &str = "read-only";
 
 /// What `mnemex new` writes for a field.
 ///
@@ -176,7 +190,7 @@ pub(crate) static PROJECT_KIND: KindSpec = KindSpec {
 };
 
 pub(crate) static MEMORY: KindSpec = KindSpec {
-    fields: &[PROJECT, TAGS, REFS],
+    fields: &[PROJECT, TAGS, REFS, opt(READ_ONLY, Shape::Bool)],
 };
 
 pub(crate) static PLAN: KindSpec = KindSpec {
@@ -290,5 +304,14 @@ mod tests {
         assert_eq!(Shape::UrlList.obsidian_type("refs"), "multitext");
         assert_eq!(Shape::TextList.obsidian_type("tags"), "tags");
         assert_eq!(Shape::TextList.obsidian_type("other"), "multitext");
+        assert_eq!(Shape::Bool.obsidian_type("read-only"), "checkbox");
+    }
+
+    #[test]
+    fn a_boolean_is_one_scalar_rendered_as_boolean() {
+        assert!(!Shape::Bool.is_list());
+        assert!(!Shape::Bool.is_link());
+        assert_eq!(Shape::Bool.rendered(), "boolean");
+        assert_eq!(Shape::Bool.tag(), "boolean");
     }
 }

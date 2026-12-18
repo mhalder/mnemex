@@ -30,6 +30,8 @@ pub enum Code {
     Mx108,
     /// a `refs` entry is not a normalised work-item URL
     Mx110,
+    /// a `boolean` field holds anything but the plain scalar `true` or `false`
+    Mx111,
     /// a link-shaped value is not exactly `[[id]]`
     Mx200,
     /// a frontmatter link names a note not in the vault
@@ -59,7 +61,7 @@ pub enum Code {
 
 impl Code {
     /// Every code, in numeric order.
-    pub const ALL: [Code; 21] = [
+    pub const ALL: [Code; 22] = [
         Code::Mx001,
         Code::Mx002,
         Code::Mx003,
@@ -69,6 +71,7 @@ impl Code {
         Code::Mx105,
         Code::Mx108,
         Code::Mx110,
+        Code::Mx111,
         Code::Mx200,
         Code::Mx202,
         Code::Mx204,
@@ -96,6 +99,7 @@ impl Code {
             Code::Mx105 => "MX105",
             Code::Mx108 => "MX108",
             Code::Mx110 => "MX110",
+            Code::Mx111 => "MX111",
             Code::Mx200 => "MX200",
             Code::Mx202 => "MX202",
             Code::Mx204 => "MX204",

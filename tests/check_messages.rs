@@ -230,6 +230,75 @@ fn mx110_reports_a_refs_entry_that_is_not_normalised() {
     );
 }
 
+/// A memory naming the owner, so only the rule under test fires.
+fn memory(v: &Vault, id: &str, extra: &str) {
+    v.note(
+        "memories",
+        id,
+        &format!("project: \"[[202609061846-owner]]\"\n{extra}"),
+    );
+}
+
+#[test]
+fn mx111_reports_a_boolean_that_is_not_true_or_false() {
+    for (written, found) in [
+        ("yes", "yes"),
+        ("True", "True"),
+        ("1", "1"),
+        ("\"true\"", "\"true\""),
+        ("'false'", "'false'"),
+    ] {
+        let v = Vault::new();
+        memory(&v, "202609081100-m", &format!("read-only: {written}\n"));
+        owner(&v);
+        let ds = run(&v);
+        let found_msg =
+            format!("`read-only` must be the plain scalar `true` or `false`, found `{found}`");
+        assert_eq!(
+            ds.iter()
+                .map(|d| (
+                    d.code,
+                    d.severity,
+                    d.message.clone(),
+                    d.span.map(|p| (p.line, p.column))
+                ))
+                .collect::<Vec<_>>(),
+            [(Code::Mx111, Severity::Error, found_msg, Some((3, 12)))],
+            "{written}"
+        );
+    }
+}
+
+#[test]
+fn mx111_accepts_true_and_false_and_absence() {
+    for extra in [
+        "read-only: true\n",
+        "read-only: false\n",
+        "",
+        "read-only:\n",
+    ] {
+        let v = Vault::new();
+        memory(&v, "202609081100-m", extra);
+        owner(&v);
+        assert!(codes(&v).is_empty(), "{extra:?}: {:?}", codes(&v));
+    }
+}
+
+#[test]
+fn a_boolean_in_a_list_is_a_container_error_not_mx111() {
+    let v = Vault::new();
+    memory(&v, "202609081100-m", "read-only:\n  - true\n");
+    owner(&v);
+    assert_eq!(
+        only(&v),
+        [(
+            Code::Mx104,
+            Severity::Error,
+            "`read-only` must be a single boolean, not a list".to_owned()
+        )]
+    );
+}
+
 // --- links ----------------------------------------------------------------
 
 #[test]

@@ -322,3 +322,24 @@ fn every_completion_snippet_is_valid_shell_syntax() {
         );
     }
 }
+
+#[test]
+fn a_boolean_offers_true_and_false() {
+    let v = Vault::new();
+    seed(&v);
+    v.write(
+        "memories",
+        "202609260900-fact",
+        "---\nproject: \"[[202609231653-home-lab]]\"\n---\n\n# Fact\n",
+    );
+    let all = complete::set_value(v.root(), &words(&["202609260900-fact", "read-only"]), "");
+    assert_eq!(values(&all), ["true", "false"]);
+    let t = complete::set_value(v.root(), &words(&["202609260900-fact", "read-only"]), "f");
+    assert_eq!(values(&t), ["false"]);
+    let fields = complete::fields();
+    let pairs: Vec<_> = values(&fields).into_iter().zip(helps(&fields)).collect();
+    assert!(
+        pairs.contains(&("read-only".into(), "memory".into())),
+        "{pairs:?}"
+    );
+}

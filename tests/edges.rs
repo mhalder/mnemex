@@ -335,7 +335,7 @@ fn the_settable_fields_of_a_project_are_its_four_fields() {
     );
     assert_eq!(
         authoring::settable_fields(Kind::Memory),
-        ["project", "tags", "refs"]
+        ["project", "tags", "refs", "read-only"]
     );
 }
 
