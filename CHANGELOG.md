@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0](https://github.com/mhalder/mnemex/compare/v0.10.0...v0.11.0) - 2026-12-19
+
+### Added
+
+- *(hook)* add mnemex hook --pre, the pre-write check
+- *(authoring)* refuse to write, move or delete a read-only memory
+- *(spec)* add the optional memory field read-only, a boolean
+
+### Fixed
+
+- *(hook)* name a case-folded symlink by its own name
+- *(hook)* judge case-folded memory by on-disk spelling
+- *(hook)* judge each path as spelled, not only as resolved
+- *(hook)* judge every link hop and the verbs' table in hook --pre
+- *(authoring)* refuse a memory whose frontmatter cannot be read
+- *(read-only)* a memory stating read-only twice is protected
+- *(check)* MX111 accepts only a plain, untagged boolean scalar
+
 ## [0.10.0](https://github.com/mhalder/mnemex/compare/v0.9.1...v0.10.0) - 2026-12-15
 
 ### Added
