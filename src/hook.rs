@@ -227,7 +227,9 @@ fn read_only_reason(id: &str) -> String {
 /// Why `path` is a memory no editing tool may write, if it is one: a file
 /// directly inside the vault's memories folder, named `*.md`, that is
 /// protected or whose protection cannot be read. A file that is not there is
-/// allowed: it protects nothing yet.
+/// allowed: it protects nothing yet. An existing file is named by its
+/// on-disk spelling, so a case-folded path on a case-insensitive filesystem
+/// blocks under the stem the disk holds.
 fn memory_reason(path: &Path, memories: &Path) -> Option<String> {
     // The extension is compared without case: on a case-insensitive
     // filesystem `.MD` opens the same file.
@@ -238,8 +240,7 @@ fn memory_reason(path: &Path, memories: &Path) -> Option<String> {
     {
         return None;
     }
-    let id = path.file_stem()?.to_string_lossy();
-    let unknown = |how: &str, why: String| {
+    let unknown = |id: &str, how: &str, why: String| {
         Some(format!(
             "`{id}` is a memory whose frontmatter cannot be {how} ({why}), so it may be read-only: only the owner can change it, in an editor"
         ))
@@ -247,13 +248,38 @@ fn memory_reason(path: &Path, memories: &Path) -> Option<String> {
     let src = match std::fs::read_to_string(path) {
         Ok(src) => src,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
-        Err(e) => return unknown("read", e.to_string()),
+        Err(e) => return unknown(&on_disk_stem(path)?, "read", e.to_string()),
     };
+    let id = on_disk_stem(path)?;
     match crate::frontmatter::parse(&src) {
-        Err(e) => unknown("parsed", e.message),
+        Err(e) => unknown(&id, "parsed", e.message),
         Ok(doc) if read_only::is_protected(Kind::Memory, &doc) => Some(read_only_reason(&id)),
         Ok(_) => None,
     }
+}
+
+/// The stem a block names a memory by: the on-disk spelling when the path
+/// opens a file under a case-folded spelling of its own — the canonical
+/// path differs from the spelling asked for only in case, as on a
+/// case-insensitive filesystem — and the spelling asked for otherwise, a
+/// link to another file included.
+fn on_disk_stem(path: &Path) -> Option<String> {
+    let spelled = path.file_stem()?.to_string_lossy().to_string();
+    let Ok(canonical) = std::fs::canonicalize(path) else {
+        return Some(spelled);
+    };
+    if !canonical
+        .to_string_lossy()
+        .eq_ignore_ascii_case(&path.to_string_lossy())
+    {
+        return Some(spelled);
+    }
+    Some(
+        canonical
+            .file_stem()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or(spelled),
+    )
 }
 
 /// `path` made absolute, with every directory component resolved through
