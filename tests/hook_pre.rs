@@ -449,19 +449,23 @@ fn a_memory_named_with_an_upper_case_extension_is_still_a_memory() {
     );
 }
 
-/// A case-folded spelling opens the same file, so it is judged by the
-/// on-disk spelling. A same-directory symlink whose target is the memory's
-/// own name folded stands in for the case-insensitive filesystem, so the
-/// check runs on any host.
-#[cfg(unix)]
+/// A symlink inside the memories folder is named by its own name, however
+/// its target is spelled, even when the name is a case-folded spelling of
+/// the memory: the on-disk spelling belongs to the case-folded path itself,
+/// which only a case-insensitive filesystem creates (see the macOS test).
+/// The host must allow the case-distinct sibling name, so not macOS.
+#[cfg(all(unix, not(target_os = "macos")))]
 #[test]
-fn a_case_folded_spelling_is_judged_by_the_on_disk_spelling() {
+fn a_symlink_named_with_a_case_folded_spelling_is_named_by_its_own_name() {
     let (v, _) = vault();
     let folded = v
         .root()
         .join(format!("memories/{}.MD", LOCKED.to_uppercase()));
     std::os::unix::fs::symlink(format!("{LOCKED}.md"), &folded).expect("symlink");
-    assert_eq!(reason(v.root(), &folded), Some(protected_reason(LOCKED)));
+    assert_eq!(
+        reason(v.root(), &folded),
+        Some(protected_reason(&LOCKED.to_uppercase()))
+    );
 }
 
 /// On a case-insensitive filesystem a case-folded spelling opens the same

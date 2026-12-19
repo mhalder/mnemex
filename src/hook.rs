@@ -259,12 +259,22 @@ fn memory_reason(path: &Path, memories: &Path) -> Option<String> {
 }
 
 /// The stem a block names a memory by: the on-disk spelling when the path
-/// opens a file under a case-folded spelling of its own — the canonical
-/// path differs from the spelling asked for only in case, as on a
-/// case-insensitive filesystem — and the spelling asked for otherwise, a
-/// link to another file included.
+/// opens a file under a case-folded spelling of its own — the entry at
+/// `path` is the regular file the canonical path names, which differs from
+/// the spelling asked for only in case, as on a case-insensitive filesystem
+/// — and the spelling asked for otherwise. A genuine symlink is named by
+/// its own name, however its target is spelled.
 fn on_disk_stem(path: &Path) -> Option<String> {
     let spelled = path.file_stem()?.to_string_lossy().to_string();
+    // A case-folded path stats as the regular file it opens; a symlink,
+    // including one whose target differs from the name only in case, is
+    // named as asked.
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return Some(spelled);
+    };
+    if meta.file_type().is_symlink() {
+        return Some(spelled);
+    }
     let Ok(canonical) = std::fs::canonicalize(path) else {
         return Some(spelled);
     };
