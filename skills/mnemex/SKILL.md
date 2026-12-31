@@ -22,6 +22,14 @@ body from there.
 3. Run `mnemex check` before finishing. `mnemex set <plan> status done`
    closes a plan.
 
+Where Pi offers a `vault` tool, its `bash` mounts the vault read-only, so run
+the authoring verbs (`new`, `set`, `rename`, `delete`, `adopt`) as
+`vault({ kind: "mnemex", args: [...] })` and vault git sync (`add`, `commit`,
+`pull --rebase`, `push`, `fetch`) as `vault({ kind: "git", args: [...] })`.
+Queries (`show`, `list`, `resolve`, `check`, `project`, `brief`,
+`follow-ups`) work through either. Body edits stay with `read`, `edit` and
+`write`.
+
 ## What belongs in a note
 
 Admit a note only when one of three rules says so:
@@ -65,6 +73,8 @@ such decisions (its docs, its own ADRs), otherwise to an ADR.
 - Never write into the vault from the shell.
 - Never remove a field to silence a diagnostic.
 - Authoring verbs one at a time.
+- With a `vault` tool present, authoring verbs and vault git go through it,
+  never `bash`.
 - A memory marked `read-only` is read and cited, never edited, renamed,
   deleted or unprotected: ask the owner. `mnemex set <memory> read-only true`
   protects one.
