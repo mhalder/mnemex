@@ -1041,6 +1041,78 @@ fn brief_json_names_how_the_project_was_found_and_its_slug() {
     assert_eq!(j["slug"], "mnemex-tool");
 }
 
+/// The brief of a project found by its repo, owning `work/src`'s checkout,
+/// with `fields` as its frontmatter.
+fn repo_project_brief(fields: &str) -> brief::Brief {
+    let v = Vault::new();
+    v.checkout("work", "git@github.com:owner/mnemex.git");
+    v.dir("work/src");
+    v.note("projects", "202609061846-r", fields);
+    brief_for(&v, brief::DEFAULT_BUDGET)
+}
+
+/// The header names the repo alone, in both the human text and the JSON.
+fn assert_repo_only_header(b: &brief::Brief) {
+    let human = &b.human;
+    assert!(
+        human.contains("\n202609061846-r · github.com/owner/mnemex\n"),
+        "{human}"
+    );
+    assert!(!human.contains("no path"), "{human}");
+    let j: serde_json::Value = serde_json::from_str(&brief::json(b)).expect("json");
+    assert_eq!(j["text"], human.as_str());
+    assert_eq!(j["budget"]["used"], human.len());
+}
+
+#[test]
+fn a_repo_only_project_header_leaves_out_no_path() {
+    let b = repo_project_brief("status: active\nrepo: github.com/owner/mnemex\n");
+    assert_repo_only_header(&b);
+}
+
+#[test]
+fn a_blank_path_with_a_repo_reads_as_repo_only() {
+    for path in ["\"\"", "\"   \""] {
+        let b = repo_project_brief(&format!(
+            "status: active\npath: {path}\nrepo: github.com/owner/mnemex\n"
+        ));
+        assert_repo_only_header(&b);
+    }
+}
+
+#[test]
+fn a_project_with_path_and_repo_names_both() {
+    let v = Vault::new();
+    v.dir("work/src");
+    v.note(
+        "projects",
+        "202609061846-p",
+        "status: active\npath: work\nrepo: github.com/owner/mnemex\n",
+    );
+    let b = brief_for(&v, brief::DEFAULT_BUDGET);
+    let human = &b.human;
+    assert!(
+        human.contains("\n202609061846-p · work · github.com/owner/mnemex\n"),
+        "{human}"
+    );
+}
+
+#[test]
+fn a_blank_repo_beside_a_path_reads_as_no_repo() {
+    let v = Vault::new();
+    v.dir("work/src");
+    v.note(
+        "projects",
+        "202609061846-p",
+        "status: active\npath: work\nrepo: \"  \"\n",
+    );
+    let human = brief_for(&v, brief::DEFAULT_BUDGET).human;
+    assert!(
+        human.contains("\n202609061846-p · work · no repo\n"),
+        "{human}"
+    );
+}
+
 #[test]
 fn a_tiny_older_context_can_make_room_for_a_newer_body() {
     // A heading-only context's section is shorter than the omission suffix it

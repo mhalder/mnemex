@@ -461,22 +461,29 @@ fn prefix_text(
     memories: &[Spoke],
     adrs: &[Spoke],
 ) -> String {
-    let path = project
-        .fields
-        .as_ref()
-        .and_then(|fs| fs.iter().find(|f| f.key == "path"))
-        .and_then(|f| f.value.as_scalar())
-        .unwrap_or("no path");
-    let repo = project
-        .fields
-        .as_ref()
-        .and_then(|fs| fs.iter().find(|f| f.key == "repo"))
-        .and_then(|f| f.value.as_scalar())
-        .unwrap_or("no repo");
+    // A blank scalar reads as absent, as it does when the project is resolved.
+    let field = |key: &str| {
+        project
+            .fields
+            .as_ref()
+            .and_then(|fs| fs.iter().find(|f| f.key == key))
+            .and_then(|f| f.value.as_scalar())
+            .filter(|v| !v.trim().is_empty())
+    };
 
     let mut out = String::new();
     let _ = writeln!(out, "# mnemex project: {}", project.title);
-    let _ = writeln!(out, "{} · {} · {}", project.id, path, repo);
+    // A repo-only project, found by its checkout, has no path worth naming.
+    match (field("path"), field("repo")) {
+        (None, Some(repo)) => {
+            let _ = writeln!(out, "{} · {repo}", project.id);
+        }
+        (path, repo) => {
+            let path = path.unwrap_or("no path");
+            let repo = repo.unwrap_or("no repo");
+            let _ = writeln!(out, "{} · {path} · {repo}", project.id);
+        }
+    }
     out.push('\n');
     out.push_str(project_body);
     if !project_body.ends_with('\n') {
